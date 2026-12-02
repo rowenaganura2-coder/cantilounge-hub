@@ -109,7 +109,9 @@ export const bootstrapOwner = createServerFn({ method: "POST" })
   .handler(async ({ data }) => {
     const { queryRows } = await import("@/integrations/mysql/db.server");
     const [count] = await queryRows<CountRow>("SELECT COUNT(*) AS total FROM users");
-    if (Number(count?.total ?? 0) > 0) throw new Error("Setup already completed.");
+    if (Number(count?.total ?? 0) > 0) {
+      throw new Error("Owner setup is disabled because staff accounts already exist.");
+    }
     return createStaffAccount({ ...data, roles: ["OWNER"], isActive: true });
   });
 
