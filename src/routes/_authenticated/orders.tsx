@@ -150,13 +150,6 @@ function AdminOrdersWorkspace({ roles }: { roles: Role[] }) {
         >
           Order history
         </Button>
-        <Button
-          variant={view === "queue" ? "default" : "outline"}
-          onClick={() => setView("queue")}
-          className="h-9"
-        >
-          Live queue
-        </Button>
       </div>
       {view === "queue" ? (
         <LiveOrderQueue roles={roles} />

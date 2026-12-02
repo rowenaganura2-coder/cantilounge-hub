@@ -203,21 +203,33 @@ function LoginPage() {
         </section>
 
         <aside className="lg:col-span-5">
-          <div className="relative flex min-h-[420px] h-full items-center justify-center overflow-hidden rounded-[30px] border border-[#5A3E31] bg-[#F5EDE0] p-6 text-[#2A1F1B] shadow-[0_30px_80px_rgba(0,0,0,0.24)] lg:min-h-[640px] lg:p-8">
-            <div className="absolute inset-6 rounded-[24px] border border-[#D8B38A]/70 bg-[#F8F1E7]/70" />
+          <div className="relative flex min-h-[420px] h-full items-center justify-center overflow-hidden rounded-[30px] border border-[#5A3E31] p-6 text-[#FAF0E6] shadow-[0_30px_80px_rgba(0,0,0,0.24)] lg:min-h-[640px] lg:p-8">
+            <div
+              aria-hidden="true"
+              className="absolute inset-0 bg-cover bg-center"
+              style={{ backgroundImage: "url('/cafe-interior.jpg')" }}
+            />
+            <div
+              aria-hidden="true"
+              className="absolute inset-0 bg-gradient-to-t from-[#1A120F]/95 via-[#1A120F]/55 to-[#1A120F]/20"
+            />
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-6 rounded-[24px] border border-white/25"
+            />
             <div className="relative z-10 flex w-full max-w-md flex-col items-center text-center">
               <div className="mb-4 rotate-[-4deg] rounded-[24px] border border-[#5A3E31]/20 bg-[#F1E4D0] p-3 shadow-[0_18px_30px_rgba(73,52,48,0.12)]">
                 <CafeLogo className="h-24 w-auto object-contain" />
               </div>
-              <p className="text-xs uppercase tracking-[0.35em] text-[#6B4F3E]">Coffee • Books • Community</p>
-              <h3 className="mt-4 font-display text-4xl leading-none text-[#2A1F1B]">Where books meet brews.</h3>
-              <p className="mt-4 max-w-sm text-sm text-[#4E3A32]">
+              <p className="text-xs uppercase tracking-[0.35em] text-[#E9B988]">Coffee • Books • Community</p>
+              <h3 className="mt-4 font-display text-4xl leading-none text-[#FAF0E6]">Where books meet brews.</h3>
+              <p className="mt-4 max-w-sm text-sm text-[#F5EBE0]/90">
                 A warm corner for slow pours, handwritten notes, and the rhythm of the shift.
               </p>
-              <div className="mt-6 flex items-center gap-3 text-[#6B4F3E]">
-                <span className="h-px w-10 bg-[#A57C56]" />
+              <div className="mt-6 flex items-center gap-3 text-[#E9B988]">
+                <span className="h-px w-10 bg-[#E9B988]/70" />
                 <span className="font-mono text-[10px] uppercase tracking-[0.22em]">Open all day</span>
-                <span className="h-px w-10 bg-[#A57C56]" />
+                <span className="h-px w-10 bg-[#E9B988]/70" />
               </div>
             </div>
           </div>

@@ -91,18 +91,26 @@ function InventoryPage() {
     <div className="min-w-0 p-3 sm:p-6">
       <h1 className="mb-4 text-2xl sm:mb-6 sm:text-3xl">Inventory & Recipes</h1>
       <Tabs defaultValue="stock">
-        <TabsList className={`grid h-auto w-full ${isAdmin ? "grid-cols-2" : "grid-cols-1"}`}>
-          <TabsTrigger value="stock" className="px-2 text-xs sm:text-sm">
+        <TabsList
+          className={`grid h-auto w-full rounded-xl border border-white/10 bg-white/[0.03] p-1 ${isAdmin ? "grid-cols-2" : "grid-cols-1"}`}
+        >
+          <TabsTrigger
+            value="stock"
+            className="rounded-lg px-2 py-2 text-xs text-muted-foreground data-[state=active]:bg-[#1a1410] data-[state=active]:text-white data-[state=active]:shadow-sm sm:text-sm"
+          >
             Stock
           </TabsTrigger>
           {isAdmin && (
-            <TabsTrigger value="menu" className="px-2 text-xs sm:text-sm">
+            <TabsTrigger
+              value="menu"
+              className="rounded-lg px-2 py-2 text-xs text-muted-foreground data-[state=active]:bg-[#1a1410] data-[state=active]:text-white data-[state=active]:shadow-sm sm:text-sm"
+            >
               Menu & recipes
             </TabsTrigger>
           )}
         </TabsList>
         <TabsContent value="stock">
-          <StockTab onManageMenu={() => setMenuManagerOpen(true)} />
+          <StockTab />
         </TabsContent>
         {isAdmin && (
           <TabsContent value="menu">
@@ -135,7 +143,7 @@ function useIngredients() {
   });
 }
 
-function StockTab({ onManageMenu }: { onManageMenu: () => void }) {
+function StockTab() {
   const qc = useQueryClient();
   const notifyLowStock = useServerFn(sendLowStockAlerts);
   const { data } = useIngredients();
@@ -240,10 +248,6 @@ function StockTab({ onManageMenu }: { onManageMenu: () => void }) {
         </div>
       )}
       <div className="grid grid-cols-1 gap-2 sm:flex sm:flex-wrap sm:justify-end">
-        <Button variant="outline" onClick={onManageMenu} className="w-full sm:w-auto">
-          <Settings2 />
-          Manage menus
-        </Button>
         <Button onClick={() => setAdding(true)} className="w-full sm:w-auto">
           <Plus />
           Add ingredient

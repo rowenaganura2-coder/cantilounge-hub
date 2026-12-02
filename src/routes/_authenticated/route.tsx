@@ -159,11 +159,11 @@ function Shell() {
           <Link
             key={n.to}
             to={n.to}
-            className="flex w-16 flex-col items-center gap-1 rounded-xl py-2.5 text-[11px] font-medium text-sidebar-foreground/70 transition hover:bg-sidebar-accent"
+            className="flex w-16 flex-col items-center justify-center gap-1 rounded-xl px-2 py-2.5 text-center text-[11px] font-medium leading-tight text-sidebar-foreground/70 transition hover:bg-sidebar-accent"
             activeProps={{ className: "bg-sidebar-accent text-sidebar-primary" }}
           >
             <n.icon className="size-5" />
-            {n.label}
+            <span className="leading-tight">{n.label}</span>
           </Link>
         ))}
         <div className="mt-auto flex flex-col items-center gap-3">
