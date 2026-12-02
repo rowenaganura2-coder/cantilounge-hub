@@ -673,7 +673,6 @@ export type Database = {
         Returns: {
           full_name: string;
           id: string;
-          staff_code: string;
         }[];
       };
       place_order: { Args: { payload: Json }; Returns: Json };

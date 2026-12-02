@@ -6,7 +6,6 @@ vi.mock("../integrations/mysql/auth.server", () => ({
   requireStaff: async () => ({
     id: "00000000-0000-4000-8000-000000000001",
     full_name: "Test staff",
-    staff_code: "test",
     is_active: 1,
     roles: sessionState.roles,
   }),

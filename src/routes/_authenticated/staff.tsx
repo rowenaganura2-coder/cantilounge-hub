@@ -43,7 +43,7 @@ function StaffPage() {
     queryFn: async () => {
       const { data, error } = await mysql
         .from("staff_profiles")
-        .select("id, full_name, staff_code, hourly_rate, is_active, user_roles(role)")
+        .select("id, full_name, hourly_rate, is_active, user_roles(role)")
         .order("full_name");
       if (error) throw error;
       return data;
@@ -54,7 +54,6 @@ function StaffPage() {
   const [editing, setEditing] = useState<{ id: string; name: string; roles: Role[] } | null>(null);
   const [f, setF] = useState({
     fullName: "",
-    staffCode: "",
     pin: "",
     hourlyRate: "80",
     isActive: true,
@@ -69,7 +68,6 @@ function StaffPage() {
       setOpen(false);
       setF({
         fullName: "",
-        staffCode: "",
         pin: "",
         hourlyRate: "80",
         isActive: true,
@@ -141,9 +139,7 @@ function StaffPage() {
                 </div>
                 <div>
                   <div className="font-semibold">{s.full_name}</div>
-                  <div className="font-mono text-xs uppercase text-muted-foreground">
-                    {s.staff_code} · {peso(s.hourly_rate)}/hr
-                  </div>
+                  <div className="text-xs text-muted-foreground">{peso(s.hourly_rate)}/hr</div>
                 </div>
               </div>
               <Switch
@@ -197,14 +193,7 @@ function StaffPage() {
                 onChange={(e) => setF({ ...f, fullName: e.target.value })}
               />
             </div>
-            <div className="grid grid-cols-3 gap-2">
-              <div>
-                <Label>Staff code</Label>
-                <Input
-                  value={f.staffCode}
-                  onChange={(e) => setF({ ...f, staffCode: e.target.value })}
-                />
-              </div>
+            <div className="grid grid-cols-2 gap-2">
               <div>
                 <Label>PIN</Label>
                 <Input
@@ -254,7 +243,7 @@ function StaffPage() {
             </label>
             <Button
               className="w-full"
-              disabled={busy || !f.fullName || !f.staffCode || f.pin.length < 4 || !f.roles.length}
+              disabled={busy || !f.fullName || f.pin.length < 4 || !f.roles.length}
               onClick={submit}
             >
               {busy && <Loader2 className="animate-spin" />}Create account

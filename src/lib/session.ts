@@ -5,7 +5,6 @@ import type { Role } from "./staff-auth";
 export type StaffSession = {
   userId: string;
   fullName: string;
-  staffCode: string;
   roles: Role[];
 };
 
@@ -22,7 +21,7 @@ export async function loadStaffSession(): Promise<StaffSession | null> {
   const [{ data: profile }, { data: roles }] = await Promise.all([
     mysql
       .from("staff_profiles")
-      .select("full_name, staff_code, is_active")
+      .select("full_name, is_active")
       .eq("id", session.userId)
       .maybeSingle(),
     mysql.from("user_roles").select("role").eq("user_id", session.userId),
@@ -31,7 +30,6 @@ export async function loadStaffSession(): Promise<StaffSession | null> {
   const s: StaffSession = {
     userId: session.userId,
     fullName: profile.full_name,
-    staffCode: profile.staff_code,
     roles: (roles ?? []).map((r) => r.role as Role),
   };
   localStorage.setItem(KEY, JSON.stringify(s));

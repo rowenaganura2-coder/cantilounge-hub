@@ -5,10 +5,6 @@ import { ROLES } from "./staff-auth";
 
 const staffInput = z.object({
   fullName: z.string().trim().min(2).max(80),
-  staffCode: z
-    .string()
-    .trim()
-    .regex(/^[a-zA-Z0-9]{2,16}$/, "Letters and numbers only"),
   pin: z.string().regex(/^\d{4,6}$/, "PIN must be 4–6 digits"),
   hourlyRate: z.number().min(0).max(100000),
   isActive: z.boolean().default(true),
@@ -26,7 +22,6 @@ type CountRow = { total: number } & import("mysql2/promise").RowDataPacket;
 type StaffRow = {
   id: string;
   full_name: string;
-  staff_code: string;
   is_active: number;
 } & import("mysql2/promise").RowDataPacket;
 type RoleRow = { role: (typeof ROLES)[number] } & import("mysql2/promise").RowDataPacket;
@@ -72,6 +67,7 @@ async function createStaffAccount(
   actor?: { id: string; role: string },
 ) {
   const id = crypto.randomUUID();
+  const internalStaffCode = id.replace(/-/g, "").slice(0, 16);
   const { withTransaction } = await import("@/integrations/mysql/db.server");
   const { hashPin } = await import("@/integrations/mysql/auth.server");
   const passwordHash = await hashPin(input.pin);
@@ -80,7 +76,7 @@ async function createStaffAccount(
       "INSERT INTO users (id, staff_code, full_name, password_hash, role, hourly_rate, is_active) VALUES (?, ?, ?, ?, ?, ?, ?)",
       [
         id,
-        input.staffCode.toLowerCase(),
+        internalStaffCode,
         input.fullName,
         passwordHash,
         input.roles[0] ?? "CASHIER",
@@ -102,7 +98,7 @@ async function createStaffAccount(
       id,
       input.fullName,
       null,
-      { staffCode: input.staffCode, roles: input.roles, isActive: input.isActive },
+      { roles: input.roles, isActive: input.isActive },
     );
   });
   return { id };
@@ -150,7 +146,7 @@ export const updateStaffRoles = createServerFn({ method: "POST" })
     const { withTransaction } = await import("@/integrations/mysql/db.server");
     await withTransaction(async (connection) => {
       const [staffRows] = await connection.execute<StaffRow[]>(
-        "SELECT id, full_name, staff_code, is_active FROM users WHERE id = ? FOR UPDATE",
+        "SELECT id, full_name, is_active FROM users WHERE id = ? FOR UPDATE",
         [data.userId],
       );
       const staff = staffRows[0];
@@ -207,7 +203,7 @@ export const setStaffActive = createServerFn({ method: "POST" })
     const { withTransaction } = await import("@/integrations/mysql/db.server");
     await withTransaction(async (connection) => {
       const [staffRows] = await connection.execute<StaffRow[]>(
-        "SELECT id, full_name, staff_code, is_active FROM users WHERE id = ? FOR UPDATE",
+        "SELECT id, full_name, is_active FROM users WHERE id = ? FOR UPDATE",
         [data.userId],
       );
       const staff = staffRows[0];

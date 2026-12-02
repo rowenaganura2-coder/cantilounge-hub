@@ -3,7 +3,7 @@ import type { requireStaff } from "./auth.server";
 import { execute, identifier, queryRows, sqlValue } from "./db.server";
 
 const columns: Record<string, string[]> = {
-  staff_profiles: ["id", "full_name", "staff_code", "hourly_rate", "is_active", "created_at"],
+  staff_profiles: ["id", "full_name", "hourly_rate", "is_active", "created_at"],
   user_roles: ["user_id", "role"],
   categories: ["id", "name", "sort_order"],
   ingredients: [

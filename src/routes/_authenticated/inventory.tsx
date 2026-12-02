@@ -2,7 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { useState } from "react";
-import { AlertTriangle, Minus, Plus, Settings2 } from "lucide-react";
+import { AlertTriangle, Loader2, Minus, Plus, Settings2 } from "lucide-react";
 import { toast } from "sonner";
 import { mysql } from "@/integrations/mysql/client";
 import type { Database } from "@/integrations/mysql/types";
@@ -557,7 +557,7 @@ function StockTab({ onManageMenu }: { onManageMenu: () => void }) {
 function MenuTab({ onManageMenu }: { onManageMenu: () => void }) {
   const qc = useQueryClient();
   const { data: ingredients } = useIngredients();
-  const { data } = useQuery({
+  const menuQuery = useQuery({
     queryKey: ["menu-admin"],
     queryFn: async () => {
       const { data, error } = await mysql
@@ -570,6 +570,7 @@ function MenuTab({ onManageMenu }: { onManageMenu: () => void }) {
       return data;
     },
   });
+  const menuItems = menuQuery.data ?? [];
   const [addFor, setAddFor] = useState<string | null>(null);
   const [ing, setIng] = useState("");
   const [qty, setQty] = useState("");
@@ -614,8 +615,50 @@ function MenuTab({ onManageMenu }: { onManageMenu: () => void }) {
           Manage menus
         </Button>
       </div>
-      <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-        {data?.map((m) => {
+      {menuQuery.isPending ? (
+        <div
+          role="status"
+          className="flex min-h-40 items-center justify-center gap-3 rounded-2xl border bg-card p-6 text-sm text-muted-foreground"
+        >
+          <Loader2 className="size-5 animate-spin" />
+          Loading menu items and recipes…
+        </div>
+      ) : menuQuery.error ? (
+        <div
+          role="alert"
+          className="flex flex-col gap-3 rounded-2xl border border-destructive/40 bg-destructive/5 p-5 text-sm"
+        >
+          <div className="flex items-start gap-3">
+            <AlertTriangle className="size-5 shrink-0 text-destructive" />
+            <div>
+              <p className="font-semibold text-destructive">Could not load menu items and recipes.</p>
+              <p className="mt-1 text-muted-foreground">
+                {menuQuery.error instanceof Error
+                  ? menuQuery.error.message
+                  : "Check your connection and permissions, then try again."}
+              </p>
+            </div>
+          </div>
+          <Button
+            variant="outline"
+            className="self-start"
+            onClick={() => void menuQuery.refetch()}
+          >
+            Retry
+          </Button>
+        </div>
+      ) : menuItems.length === 0 ? (
+        <div className="rounded-2xl border border-dashed bg-card p-8 text-center">
+          <p className="text-sm text-muted-foreground">
+            No menu items yet — click Manage menus to add your first item.
+          </p>
+          <Button variant="outline" className="mt-4" onClick={onManageMenu}>
+            Manage menus
+          </Button>
+        </div>
+      ) : (
+        <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+        {menuItems.map((m) => {
           const cost = (m.recipe_ingredients ?? []).reduce(
             (s, r) => s + Number(r.quantity_req) * Number(r.ingredients?.cost_per_unit ?? 0),
             0,
@@ -675,6 +718,9 @@ function MenuTab({ onManageMenu }: { onManageMenu: () => void }) {
             </div>
           );
         })}
+        </div>
+      )}
+      {menuItems.length > 0 && (
         <Dialog open={!!addFor} onOpenChange={(o) => !o && setAddFor(null)}>
           <DialogContent className="w-[calc(100vw-1rem)] max-h-[calc(100dvh-1rem)] overflow-y-auto p-4 sm:w-full sm:p-6">
             <DialogHeader>
@@ -703,7 +749,7 @@ function MenuTab({ onManageMenu }: { onManageMenu: () => void }) {
             </Button>
           </DialogContent>
         </Dialog>
-      </div>
+      )}
     </div>
   );
 }

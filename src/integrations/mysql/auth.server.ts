@@ -50,14 +50,14 @@ export async function verifyPin(pin: string, stored: string) {
   return actual.length === expected.length && timingSafeEqual(actual, expected);
 }
 
-export async function signInStaffServer(data: { staffCode: string; pin: string }) {
+export async function signInStaffServer(data: { userId: string; pin: string }) {
   const users = await queryRows<{
     id: string;
     password_hash: string;
     is_active: number;
   } & import("mysql2/promise").RowDataPacket>(
-    "SELECT id, password_hash, is_active FROM users WHERE staff_code = ? LIMIT 1",
-    [data.staffCode.toLowerCase()],
+    "SELECT id, password_hash, is_active FROM users WHERE id = ? LIMIT 1",
+    [data.userId],
   );
   const user = users[0];
   if (!user || !user.is_active || !(await verifyPin(data.pin, user.password_hash))) {
@@ -95,9 +95,8 @@ export async function requireStaff() {
     id: string;
     is_active: number;
     full_name: string;
-    staff_code: string;
   } & import("mysql2/promise").RowDataPacket>(
-    "SELECT id, is_active, full_name, staff_code FROM users WHERE id = ? LIMIT 1",
+    "SELECT id, is_active, full_name FROM users WHERE id = ? LIMIT 1",
     [session.userId],
   );
   const user = users[0];

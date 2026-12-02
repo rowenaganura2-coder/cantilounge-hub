@@ -30,7 +30,7 @@ export const Route = createFileRoute("/")({
   component: LoginPage,
 });
 
-type LoginStaff = { id: string; full_name: string; staff_code: string };
+type LoginStaff = { id: string; full_name: string };
 
 function LoginPage() {
   const navigate = useNavigate();
@@ -55,7 +55,7 @@ function LoginPage() {
     if (!selected) return;
     setBusy(true);
     try {
-      await signInStaff({ data: { staffCode: selected.staff_code, pin: code } });
+      await signInStaff({ data: { userId: selected.id, pin: code } });
     } catch {
       setBusy(false);
       setPin("");
@@ -128,7 +128,7 @@ function LoginPage() {
                   </button>
                 </div>
                 <p className="mb-6 max-w-xl text-sm text-[#C8B6A6]">
-                  Select your profile or enter your quick PIN to clock in.
+                  Select your profile, then enter your PIN to clock in.
                 </p>
                 <div className="grid grid-cols-2 gap-4 sm:grid-cols-3">
                   {staff.data?.map((s) => (
@@ -146,9 +146,6 @@ function LoginPage() {
                         </span>
                       </div>
                       <div className="font-semibold text-[#FAF0E6]">{s.full_name}</div>
-                      <div className="mt-1 font-mono text-[10px] uppercase tracking-[0.18em] text-[#C8B6A6]">
-                        {s.staff_code}
-                      </div>
                     </button>
                   ))}
                   {Array.from({ length: Math.max(0, 6 - (staff.data?.length ?? 0) % 6) }).map((_, i) => (
@@ -243,7 +240,7 @@ function PinKey({ children, onClick }: { children: React.ReactNode; onClick: () 
 
 function OwnerSetup({ onDone }: { onDone: () => void }) {
   const run = useServerFn(bootstrapOwner);
-  const [f, setF] = useState({ fullName: "", staffCode: "", pin: "", hourlyRate: "0" });
+  const [f, setF] = useState({ fullName: "", pin: "", hourlyRate: "0" });
   const [busy, setBusy] = useState(false);
   return (
     <section className="mx-auto mt-12 w-full max-w-md rounded-2xl border bg-card p-6">
@@ -273,15 +270,6 @@ function OwnerSetup({ onDone }: { onDone: () => void }) {
             required
             value={f.fullName}
             onChange={(e) => setF({ ...f, fullName: e.target.value })}
-          />
-        </div>
-        <div>
-          <Label>Staff code</Label>
-          <Input
-            required
-            placeholder="e.g. owner"
-            value={f.staffCode}
-            onChange={(e) => setF({ ...f, staffCode: e.target.value })}
           />
         </div>
         <div>

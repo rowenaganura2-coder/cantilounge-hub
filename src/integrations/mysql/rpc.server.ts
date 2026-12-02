@@ -317,7 +317,7 @@ async function placeOrder(
 export async function runMysqlRpc(name: string, args: Record<string, unknown>) {
   if (name === "list_login_staff") {
     return queryRows(
-      "SELECT id, full_name, staff_code FROM users WHERE is_active = TRUE ORDER BY full_name",
+      "SELECT id, full_name FROM users WHERE is_active = TRUE ORDER BY full_name",
     );
   }
   const { requireStaff } = await import("./auth.server");

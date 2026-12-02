@@ -24,7 +24,7 @@ export const Route = createFileRoute("/signup")({
 function SignupPage() {
   const navigate = useNavigate();
   const run = useServerFn(bootstrapOwner);
-  const [f, setF] = useState({ fullName: "", staffCode: "", pin: "", hourlyRate: "0" });
+  const [f, setF] = useState({ fullName: "", pin: "", hourlyRate: "0" });
   const [busy, setBusy] = useState(false);
 
   return (
@@ -71,15 +71,6 @@ function SignupPage() {
               />
             </div>
             <div>
-              <Label>Staff code</Label>
-              <Input
-                required
-                placeholder="e.g. owner"
-                value={f.staffCode}
-                onChange={(e) => setF({ ...f, staffCode: e.target.value })}
-              />
-            </div>
-            <div>
               <Label>PIN (4–6 digits)</Label>
               <Input
                 required
@@ -99,7 +90,7 @@ function SignupPage() {
                 onChange={(e) => setF({ ...f, hourlyRate: e.target.value })}
               />
             </div>
-            <Button className="w-full" disabled={busy || !f.fullName || !f.staffCode || f.pin.length < 4}>
+            <Button className="w-full" disabled={busy || !f.fullName || f.pin.length < 4}>
               {busy && <Loader2 className="animate-spin" />}
               Create account
             </Button>
