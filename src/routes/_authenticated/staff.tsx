@@ -73,7 +73,10 @@ function StaffPage() {
         isActive: true,
         roles: ["CASHIER"],
       });
-      qc.invalidateQueries({ queryKey: ["staff"] });
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: ["staff"] }),
+        qc.invalidateQueries({ queryKey: ["login-staff"] }),
+      ]);
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Failed");
     } finally {
