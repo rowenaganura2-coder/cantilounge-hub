@@ -24,7 +24,12 @@ type StaffRow = {
   full_name: string;
   is_active: number;
 } & import("mysql2/promise").RowDataPacket;
+type AdminRow = { id: string } & import("mysql2/promise").RowDataPacket;
 type RoleRow = { role: (typeof ROLES)[number] } & import("mysql2/promise").RowDataPacket;
+const staffSignupInput = z.object({
+  fullName: z.string().trim().min(2).max(80),
+  pin: z.string().regex(/^\d{4,6}$/, "PIN must be 4–6 digits"),
+});
 
 function requireAdmin(roles: (typeof ROLES)[number][]) {
   if (!roles.some((role) => role === "OWNER" || role === "ADMIN")) throw new Error("Forbidden");
@@ -32,7 +37,7 @@ function requireAdmin(roles: (typeof ROLES)[number][]) {
 
 async function writeAudit(
   connection: import("mysql2/promise").PoolConnection,
-  actorId: string,
+  actorId: string | null,
   actorRole: string,
   action: string,
   userId: string,
@@ -113,6 +118,45 @@ export const bootstrapOwner = createServerFn({ method: "POST" })
       throw new Error("Owner setup is disabled because staff accounts already exist.");
     }
     return createStaffAccount({ ...data, roles: ["OWNER"], isActive: true });
+  });
+
+export const registerStaff = createServerFn({ method: "POST" })
+  .validator((input) => staffSignupInput.parse(input))
+  .handler(async ({ data }) => {
+    const id = crypto.randomUUID();
+    const staffCode = id.replace(/-/g, "").slice(0, 16);
+    const { withTransaction } = await import("@/integrations/mysql/db.server");
+    const { hashPin } = await import("@/integrations/mysql/auth.server");
+    const passwordHash = await hashPin(data.pin);
+
+    await withTransaction(async (connection) => {
+      const [admins] = await connection.execute<AdminRow[]>(
+        "SELECT u.id FROM users u JOIN user_roles r ON r.user_id = u.id WHERE u.is_active = TRUE AND r.role IN ('OWNER', 'ADMIN') LIMIT 1",
+      );
+      if (admins.length === 0) {
+        throw new Error("Staff signup is unavailable until an active OWNER or ADMIN account exists.");
+      }
+
+      await connection.execute(
+        "INSERT INTO users (id, staff_code, full_name, password_hash, role, hourly_rate, is_active) VALUES (?, ?, ?, ?, 'CASHIER', 0, 0)",
+        [id, staffCode, data.fullName, passwordHash],
+      );
+      await connection.execute("INSERT INTO user_roles (id, user_id, role) VALUES (UUID(), ?, 'CASHIER')", [
+        id,
+      ]);
+      await writeAudit(
+        connection,
+        null,
+        "SYSTEM",
+        "STAFF_SIGNUP_PENDING",
+        id,
+        data.fullName,
+        null,
+        { roles: ["CASHIER"], isActive: false },
+      );
+    });
+
+    return { ok: true };
   });
 
 export const createStaff = createServerFn({ method: "POST" })

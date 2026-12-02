@@ -109,9 +109,18 @@ function LoginPage() {
                     <h2 className="mt-2 font-display text-4xl text-[#FAF0E6] sm:text-5xl">Who's on shift?</h2>
                   </div>
                 </div>
-                <p className="mb-6 max-w-xl text-sm text-[#C8B6A6]">
-                  Tap your profile to continue, then enter your PIN to sign in.
-                </p>
+                <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
+                  <p className="max-w-xl text-sm text-[#C8B6A6]">
+                    Tap your profile to continue, then enter your PIN to sign in.
+                  </p>
+                  <button
+                    type="button"
+                    className="text-sm font-semibold text-[#E9B988] transition hover:text-[#F5EBE0]"
+                    onClick={() => navigate({ to: "/signup" })}
+                  >
+                    Staff sign up
+                  </button>
+                </div>
                 <div className="grid grid-cols-2 gap-4 sm:grid-cols-3">
                   {staff.data?.map((s) => (
                     <button

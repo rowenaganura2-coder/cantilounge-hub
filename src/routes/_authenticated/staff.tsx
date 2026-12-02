@@ -143,6 +143,9 @@ function StaffPage() {
                 <div>
                   <div className="font-semibold">{s.full_name}</div>
                   <div className="text-xs text-muted-foreground">{peso(s.hourly_rate)}/hr</div>
+                  {!s.is_active && (
+                    <div className="mt-1 text-xs text-amber-300">Inactive</div>
+                  )}
                 </div>
               </div>
               <Switch
