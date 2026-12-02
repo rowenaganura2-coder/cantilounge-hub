@@ -20,6 +20,15 @@ import { requireRouteRoles } from "@/lib/route-access";
 
 type Ingredient = Database["public"]["Tables"]["ingredients"]["Row"];
 
+function getErrorMessage(error: unknown) {
+  if (error instanceof Error) return error.message;
+  if (typeof error === "object" && error !== null && "message" in error) {
+    const message = error.message;
+    if (typeof message === "string") return message;
+  }
+  return String(error);
+}
+
 export const Route = createFileRoute("/_authenticated/inventory")({
   beforeLoad: ({ context }) =>
     requireRouteRoles(context.staff.roles, ["OWNER", "ADMIN", "MANAGER"]),
@@ -560,14 +569,19 @@ function MenuTab({ onManageMenu }: { onManageMenu: () => void }) {
   const menuQuery = useQuery({
     queryKey: ["menu-admin"],
     queryFn: async () => {
-      const { data, error } = await mysql
-        .from("menu_items")
-        .select(
-          "id, name, base_price, is_available, target_station, categories(name), recipe_ingredients(id, quantity_req, ingredient_id, ingredients(name, unit, cost_per_unit))",
-        )
-        .order("name");
-      if (error) throw error;
-      return data;
+      try {
+        const { data, error } = await mysql
+          .from("menu_items")
+          .select(
+            "id, name, category_id, base_price, is_available, target_station, categories(name), recipe_ingredients(id, quantity_req, ingredient_id, ingredients(name, unit, cost_per_unit))",
+          )
+          .order("name");
+        if (error) throw new Error(error.message);
+        return data;
+      } catch (error) {
+        console.error("[Inventory & Recipes] Failed to load menu items and recipes.", error);
+        throw new Error(getErrorMessage(error));
+      }
     },
   });
   const menuItems = menuQuery.data ?? [];
@@ -633,9 +647,7 @@ function MenuTab({ onManageMenu }: { onManageMenu: () => void }) {
             <div>
               <p className="font-semibold text-destructive">Could not load menu items and recipes.</p>
               <p className="mt-1 text-muted-foreground">
-                {menuQuery.error instanceof Error
-                  ? menuQuery.error.message
-                  : "Check your connection and permissions, then try again."}
+                {getErrorMessage(menuQuery.error)}
               </p>
             </div>
           </div>

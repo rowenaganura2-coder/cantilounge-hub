@@ -46,6 +46,28 @@ describe("MySQL RPC role enforcement", () => {
         assertPermission("ingredients", "update", actor(["CASHIER"]), { is_available: false }),
       ).toThrow("Forbidden");
     });
+    it("allows owners and admins to manage recipes while managers remain read-only", () => {
+      const actorFor = (roles: MysqlRole[]): PermissionActor => ({
+        id: "00000000-0000-4000-8000-000000000001",
+        roles,
+      });
+      for (const role of ["OWNER", "ADMIN"] as const) {
+        expect(() =>
+          assertPermission("recipe_ingredients", "select", actorFor([role]), {}),
+        ).not.toThrow();
+        for (const operation of ["insert", "upsert", "delete"]) {
+          expect(() =>
+            assertPermission("recipe_ingredients", operation, actorFor([role]), {}),
+          ).not.toThrow();
+        }
+      }
+      expect(() =>
+        assertPermission("recipe_ingredients", "select", actorFor(["MANAGER"]), {}),
+      ).not.toThrow();
+      expect(() =>
+        assertPermission("recipe_ingredients", "upsert", actorFor(["MANAGER"]), {}),
+      ).toThrow("Forbidden");
+    });
   });
 
   it.each([

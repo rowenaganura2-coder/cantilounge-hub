@@ -198,7 +198,11 @@ export function assertPermission(
     }
     return null;
   }
-  if (table === "recipe_ingredients" || table === "stock_transactions") {
+  if (table === "recipe_ingredients") {
+    if (admin || (manager && readOnly)) return null;
+    throw new Error("Forbidden");
+  }
+  if (table === "stock_transactions") {
     if (!manager || !readOnly) throw new Error("Forbidden");
     return null;
   }
