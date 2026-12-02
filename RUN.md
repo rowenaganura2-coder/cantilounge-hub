@@ -53,10 +53,12 @@ these in the app after signing in.
 
 ## Configuration and deployment
 
-Email alerts require `SMTP_HOST`, `SMTP_USER`, `SMTP_PASS`, and
-`OWNER_ALERT_EMAIL`. Face enrollment requires camera permission; staff
-descriptors are biometric data and should be handled under your organization's
-consent and retention policies.
+For email alerts on Render Free, configure `RESEND_API_KEY`, a verified
+`RESEND_FROM` sender, and `OWNER_ALERT_EMAIL`; delivery uses HTTPS. Render Free
+blocks outbound SMTP on ports 25, 465, and 587. Other hosts can use SMTP with
+`SMTP_HOST`, `SMTP_USER`, `SMTP_PASS`, and `OWNER_ALERT_EMAIL`. Face enrollment
+requires camera permission; staff descriptors are biometric data and should be
+handled under your organization's consent and retention policies.
 
 Admins can download a passphrase-encrypted logical backup or restore a backup
 from the Audit page. Restore merges rows and does not remove newer rows missing

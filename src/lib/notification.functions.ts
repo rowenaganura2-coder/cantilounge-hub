@@ -3,25 +3,79 @@ import { z } from "zod";
 import { requireMysqlAuth } from "@/integrations/mysql/auth-middleware";
 
 async function sendOwnerEmail(subject: string, text: string) {
+  const recipient = process.env["OWNER_ALERT_EMAIL"];
+  if (!recipient) {
+    throw new Error("Email alerts require OWNER_ALERT_EMAIL.");
+  }
+
+  const resendApiKey = process.env["RESEND_API_KEY"];
+  if (resendApiKey) {
+    const from = process.env["RESEND_FROM"];
+    if (!from) {
+      throw new Error("RESEND_FROM is required when RESEND_API_KEY is configured.");
+    }
+
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 15_000);
+    try {
+      const response = await fetch("https://api.resend.com/emails", {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${resendApiKey}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ from, to: [recipient], subject, text }),
+        signal: controller.signal,
+      });
+      if (!response.ok) {
+        const detail = await response.text();
+        throw new Error(`Resend email API failed (HTTP ${response.status}): ${detail}`);
+      }
+    } catch (error) {
+      if (controller.signal.aborted) {
+        throw new Error("Resend email request timed out after 15 seconds.");
+      }
+      throw error;
+    } finally {
+      clearTimeout(timeout);
+    }
+    return;
+  }
+
   const host = process.env["SMTP_HOST"];
   const user = process.env["SMTP_USER"];
   const pass = process.env["SMTP_PASS"];
-  const recipient = process.env["OWNER_ALERT_EMAIL"];
-  if (!host || !user || !pass || !recipient) {
-    throw new Error("Email alerts require SMTP_HOST, SMTP_USER, SMTP_PASS, and OWNER_ALERT_EMAIL.");
+  if (!host || !user || !pass) {
+    throw new Error("Email alerts require SMTP_HOST, SMTP_USER, and SMTP_PASS.");
   }
   const port = Number(process.env["SMTP_PORT"] || 587);
   if (!Number.isInteger(port) || port < 1 || port > 65535) {
     throw new Error("SMTP_PORT must be a valid TCP port.");
   }
   const { createTransport } = await import("nodemailer");
+  const secureSetting = process.env["SMTP_SECURE"]?.toLowerCase();
+  if (secureSetting && secureSetting !== "true" && secureSetting !== "false") {
+    throw new Error("SMTP_SECURE must be true or false.");
+  }
   const transporter = createTransport({
     host,
     port,
-    secure: process.env["SMTP_SECURE"] === "true",
+    secure: secureSetting ? secureSetting === "true" : port === 465,
     auth: { user, pass },
+    connectionTimeout: 10_000,
+    greetingTimeout: 10_000,
+    socketTimeout: 20_000,
   });
-  await transporter.sendMail({ from: process.env["SMTP_FROM"] || user, to: recipient, subject, text });
+  try {
+    await transporter.sendMail({
+      from: process.env["SMTP_FROM"] || user,
+      to: recipient,
+      subject,
+      text,
+    });
+  } finally {
+    transporter.close();
+  }
 }
 
 type IngredientAlert = {
