@@ -64,6 +64,17 @@ type CartLine = {
   modPrice: number;
   orderItemId?: string;
 };
+type HeldTicket = {
+  id: string;
+  label: string;
+  heldAt: string;
+  cart: CartLine[];
+  orderType: "DINE_IN" | "TAKEOUT" | "ADVANCE";
+  discount: "NONE" | "STUDENT" | "SENIOR";
+  customer: string;
+  tableNumber: string;
+  total: number;
+};
 type ReceiptData = {
   orderNumber: number | null;
   createdAt: string;
@@ -81,6 +92,74 @@ type ReceiptData = {
 const OAT_UPCHARGE = 30;
 const DISCOUNTS = { NONE: 0, STUDENT: 0.1, SENIOR: 0.2 } as const;
 const MERCHANT_GCASH_QR_URL = import.meta.env["VITE_GCASH_QR_IMAGE_URL"]?.trim();
+const HELD_TICKETS_KEY = "cantilounge_held_tickets";
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isCartLine(value: unknown): value is CartLine {
+  if (!isRecord(value) || !isRecord(value["item"])) return false;
+  const item = value["item"];
+  const modifiers = value["modifiers"];
+  const validModifiers =
+    modifiers === null ||
+    (isRecord(modifiers) &&
+      typeof modifiers["sugar"] === "string" &&
+      typeof modifiers["ice"] === "string" &&
+      typeof modifiers["milk"] === "string" &&
+      (modifiers["size"] === undefined || typeof modifiers["size"] === "string") &&
+      (modifiers["syrup"] === undefined || typeof modifiers["syrup"] === "string") &&
+      (modifiers["notes"] === undefined || typeof modifiers["notes"] === "string"));
+
+  return (
+    typeof value["key"] === "string" &&
+    typeof value["qty"] === "number" &&
+    Number.isFinite(value["qty"]) &&
+    value["qty"] > 0 &&
+    typeof value["modPrice"] === "number" &&
+    Number.isFinite(value["modPrice"]) &&
+    validModifiers &&
+    typeof item["id"] === "string" &&
+    typeof item["name"] === "string" &&
+    typeof item["category_id"] === "string" &&
+    typeof item["base_price"] === "number" &&
+    (item["target_station"] === "BARISTA" || item["target_station"] === "KITCHEN") &&
+    typeof item["is_available"] === "boolean" &&
+    typeof item["is_active"] === "boolean" &&
+    (item["image_url"] === null || typeof item["image_url"] === "string") &&
+    (item["makeable"] === null || typeof item["makeable"] === "number") &&
+    (value["orderItemId"] === undefined || typeof value["orderItemId"] === "string")
+  );
+}
+
+function isHeldTicket(value: unknown): value is HeldTicket {
+  if (!isRecord(value) || !Array.isArray(value["cart"])) return false;
+  return (
+    typeof value["id"] === "string" &&
+    typeof value["label"] === "string" &&
+    typeof value["heldAt"] === "string" &&
+    Number.isFinite(Date.parse(value["heldAt"])) &&
+    value["cart"].length > 0 &&
+    value["cart"].every(isCartLine) &&
+    ["DINE_IN", "TAKEOUT", "ADVANCE"].includes(String(value["orderType"])) &&
+    ["NONE", "STUDENT", "SENIOR"].includes(String(value["discount"])) &&
+    typeof value["customer"] === "string" &&
+    typeof value["tableNumber"] === "string" &&
+    typeof value["total"] === "number" &&
+    Number.isFinite(value["total"])
+  );
+}
+
+function readHeldTickets(): HeldTicket[] {
+  const serialized = window.localStorage.getItem(HELD_TICKETS_KEY);
+  if (!serialized) return [];
+  const parsed: unknown = JSON.parse(serialized);
+  if (!Array.isArray(parsed) || !parsed.every(isHeldTicket)) {
+    throw new Error("Saved held tickets have an invalid format.");
+  }
+  return parsed;
+}
 
 function isMissingRpc(message: string, functionName: string) {
   return (
@@ -193,6 +272,8 @@ function PosPage() {
   const [checkoutOpen, setCheckoutOpen] = useState(false);
   const [resumedOrderId, setResumedOrderId] = useState<string | null>(null);
   const [resumedOrderNumber, setResumedOrderNumber] = useState<number | null>(null);
+  const [heldTickets, setHeldTickets] = useState<HeldTicket[] | null>(null);
+  const [heldTicketsOpen, setHeldTicketsOpen] = useState(false);
   const [modFor, setModFor] = useState<CachedMenuItem | null>(null);
   const [modLineFor, setModLineFor] = useState<CartLine | null>(null);
   const [placing, setPlacing] = useState(false);
@@ -200,6 +281,16 @@ function PosPage() {
   const [showAll, setShowAll] = useState(false);
   const [photoEditorOpen, setPhotoEditorOpen] = useState(false);
   const [menuManagerOpen, setMenuManagerOpen] = useState(false);
+
+  useEffect(() => {
+    try {
+      setHeldTickets(readHeldTickets());
+    } catch (error) {
+      console.error("Could not load held tickets from local storage", error);
+      toast.error("Held tickets could not be loaded from this browser.");
+      setHeldTickets([]);
+    }
+  }, []);
 
   useEffect(() => {
     if (!data) return;
@@ -583,6 +674,99 @@ function PosPage() {
     }
   };
 
+  const persistHeldTickets = (nextTickets: HeldTicket[]) => {
+    try {
+      window.localStorage.setItem(HELD_TICKETS_KEY, JSON.stringify(nextTickets));
+    } catch (error) {
+      console.error("Could not save held tickets to local storage", error);
+      toast.error("Could not save held tickets in this browser.");
+      return false;
+    }
+    setHeldTickets(nextTickets);
+    return true;
+  };
+
+  const holdCurrentCart = () => {
+    if (!heldTickets) {
+      toast.error("Held tickets are still loading. Please try again.");
+      return;
+    }
+    const activeCart = cart.filter((line) => line.qty > 0);
+    if (activeCart.length === 0) return;
+
+    const now = new Date();
+    const timeLabel = now.toLocaleTimeString("en-PH", {
+      hour: "numeric",
+      minute: "2-digit",
+      second: "2-digit",
+      timeZone: "Asia/Manila",
+    });
+    const defaultLabel = `Ticket #${String(now.getTime()).slice(-6)} (${timeLabel})`;
+    const enteredLabel = window.prompt("Customer or table label (optional)", defaultLabel);
+    if (enteredLabel === null) return;
+    const label = enteredLabel.trim() || defaultLabel;
+    const ticket: HeldTicket = {
+      id: crypto.randomUUID(),
+      label,
+      heldAt: now.toISOString(),
+      cart: activeCart.map((line) => ({
+        ...line,
+        item: { ...line.item },
+        modifiers: line.modifiers ? { ...line.modifiers } : null,
+      })),
+      orderType,
+      discount,
+      customer,
+      tableNumber,
+      total,
+    };
+
+    if (!persistHeldTickets([ticket, ...heldTickets])) return;
+    setCart([]);
+    setCustomer("");
+    setTableNumber("");
+    setOrderType("DINE_IN");
+    setDiscount("NONE");
+    setResumedOrderId(null);
+    setResumedOrderNumber(null);
+    checkoutClientId.current = null;
+    setPaymentReference("");
+    setCashReceived("");
+    setPaymentMethod("CASH");
+    toast.success(`Ticket held as "${label}"`);
+  };
+
+  const resumeHeldTicket = (ticket: HeldTicket) => {
+    if (!heldTickets) return;
+    if (cart.some((line) => line.qty > 0)) {
+      const message = resumedOrderId
+        ? "Discard unsaved edits to the current open ticket and resume this held ticket? The saved open ticket remains available in Orders."
+        : "Replace the current cart with this held ticket?";
+      if (!window.confirm(message)) return;
+    }
+
+    if (!persistHeldTickets(heldTickets.filter((held) => held.id !== ticket.id))) return;
+    setCart(ticket.cart);
+    setOrderType(ticket.orderType);
+    setDiscount(ticket.discount);
+    setCustomer(ticket.customer);
+    setTableNumber(ticket.tableNumber);
+    setResumedOrderId(null);
+    setResumedOrderNumber(null);
+    checkoutClientId.current = null;
+    setPaymentReference("");
+    setCashReceived("");
+    setPaymentMethod("CASH");
+    setHeldTicketsOpen(false);
+    toast.success(`Resumed "${ticket.label}"`);
+  };
+
+  const discardHeldTicket = (ticket: HeldTicket) => {
+    if (!heldTickets) return;
+    if (!persistHeldTickets(heldTickets.filter((held) => held.id !== ticket.id))) return;
+    toast.success(`Discarded "${ticket.label}"`);
+  };
+
   return (
     <div className="relative h-[calc(100dvh-3rem)] min-h-0 overflow-hidden bg-[url('/cafee.avif')] bg-cover bg-center bg-no-repeat text-[#FAF0E6] sm:h-dvh">
       <div className="absolute inset-0 bg-[#160E0B]/85 backdrop-blur-[2px]" />
@@ -784,6 +968,19 @@ function PosPage() {
         </section>
 
         <aside className="flex min-h-0 flex-col rounded-[32px] border border-[#4A3831] bg-[#1A110D]/90 p-4 shadow-[0_26px_60px_rgba(0,0,0,0.2)] backdrop-blur-lg sm:p-5">
+          {heldTickets && heldTickets.length > 0 && (
+            <Button
+              variant="outline"
+              className="mb-3 h-10 w-full rounded-xl border-[#D4A373]/50 bg-[#251A15] text-sm font-bold text-[#E9B988] hover:bg-[#342218]"
+              onClick={() => setHeldTicketsOpen(true)}
+            >
+              <Archive className="mr-2 size-4" />
+              Held Tickets
+              <span className="ml-auto rounded-full bg-[#D4A373] px-2 py-0.5 text-xs text-[#1A120F]">
+                {heldTickets.length}
+              </span>
+            </Button>
+          )}
           <div className="border-b border-[#4A3831]/70 pb-4">
             <div className="grid grid-cols-3 gap-1 rounded-2xl border border-[#4A3831] bg-[#251A15] p-1">
               {(["DINE_IN", "TAKEOUT", "ADVANCE"] as const).map((t) => (
@@ -941,8 +1138,12 @@ function PosPage() {
               <Button
                 variant="outline"
                 className="h-12 rounded-xl border-[#D4A373]/50 bg-[#251A15] text-sm font-bold text-[#E9B988] hover:bg-[#342218]"
-                disabled={!cart.some((line) => line.qty > 0) || placing}
-                onClick={() => void placeOrder(true)}
+                disabled={
+                  !cart.some((line) => line.qty > 0) ||
+                  placing ||
+                  (!resumedOrderId && heldTickets === null)
+                }
+                onClick={() => (resumedOrderId ? void placeOrder(true) : holdCurrentCart())}
               >
                 {resumedOrderId ? "Save Ticket" : "Hold Ticket"}
               </Button>
@@ -957,6 +1158,76 @@ function PosPage() {
           </div>
         </aside>
       </div>
+
+      <Dialog open={heldTicketsOpen} onOpenChange={setHeldTicketsOpen}>
+        <DialogContent className="max-h-[85dvh] max-w-2xl overflow-y-auto rounded-[28px] border-[#4A3831] bg-[#1A110D] text-[#FAF0E6]">
+          <DialogHeader>
+            <DialogTitle className="text-xl text-[#FAF0E6]">
+              Held Tickets ({heldTickets?.length ?? 0})
+            </DialogTitle>
+          </DialogHeader>
+          <div className="space-y-3">
+            {heldTickets?.map((ticket) => (
+              <div
+                key={ticket.id}
+                className="rounded-2xl border border-[#4A3831] bg-[#251A15] p-4"
+              >
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <h3 className="font-semibold text-[#FAF0E6]">{ticket.label}</h3>
+                    <p className="mt-1 text-xs text-[#A8988A]">
+                      Held{" "}
+                      {new Date(ticket.heldAt).toLocaleString("en-PH", {
+                        dateStyle: "medium",
+                        timeStyle: "short",
+                        timeZone: "Asia/Manila",
+                      })}
+                    </p>
+                    <p className="mt-2 text-sm text-[#C8B6A6]">
+                      {ticket.cart
+                        .map((line) => `${line.qty}× ${line.item.name}`)
+                        .join(" · ")}
+                    </p>
+                    {ticket.customer && (
+                      <p className="mt-1 text-xs text-[#A8988A]">
+                        Customer: {ticket.customer}
+                      </p>
+                    )}
+                    {ticket.tableNumber && (
+                      <p className="mt-1 text-xs text-[#A8988A]">
+                        Table: {ticket.tableNumber}
+                      </p>
+                    )}
+                  </div>
+                  <strong className="font-mono text-lg text-[#E9B988]">
+                    {peso(ticket.total)}
+                  </strong>
+                </div>
+                <div className="mt-4 flex justify-end gap-2">
+                  <Button
+                    variant="outline"
+                    className="rounded-xl border-[#6C3D35] bg-[#251A15] text-[#F5B8B2] hover:bg-[#3A211F]"
+                    onClick={() => discardHeldTicket(ticket)}
+                  >
+                    Discard
+                  </Button>
+                  <Button
+                    className="rounded-xl bg-[#D4A373] text-[#1A120F] hover:bg-[#E9B988]"
+                    onClick={() => resumeHeldTicket(ticket)}
+                  >
+                    Resume
+                  </Button>
+                </div>
+              </div>
+            ))}
+            {heldTickets?.length === 0 && (
+              <p className="rounded-2xl border border-dashed border-[#4A3831] p-6 text-center text-sm text-[#A8988A]">
+                No held tickets.
+              </p>
+            )}
+          </div>
+        </DialogContent>
+      </Dialog>
 
       <Dialog
         open={checkoutOpen}

@@ -2,7 +2,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireMysqlAuth } from "@/integrations/mysql/auth-middleware";
 
-async function sendOwnerEmail(subject: string, text: string) {
+async function sendOwnerEmail(subject: string, text: string, html?: string) {
   const recipient = process.env["OWNER_ALERT_EMAIL"];
   if (!recipient) {
     throw new Error("Email alerts require OWNER_ALERT_EMAIL.");
@@ -24,7 +24,7 @@ async function sendOwnerEmail(subject: string, text: string) {
           Authorization: `Bearer ${resendApiKey}`,
           "Content-Type": "application/json",
         },
-        body: JSON.stringify({ from, to: [recipient], subject, text }),
+        body: JSON.stringify({ from, to: [recipient], subject, text, html }),
         signal: controller.signal,
       });
       if (!response.ok) {
@@ -72,6 +72,7 @@ async function sendOwnerEmail(subject: string, text: string) {
       to: recipient,
       subject,
       text,
+      html,
     });
   } finally {
     transporter.close();
@@ -193,8 +194,9 @@ export const sendDailySalesReport = createServerFn({ method: "POST" })
         payment_method: string;
         cash_received: number;
         gcash_amount: number;
+          discount_amount: number | null;
       } & import("mysql2/promise").RowDataPacket>(
-        "SELECT total_amount, payment_method, cash_received, gcash_amount FROM orders WHERE settled_at >= ? AND settled_at < ?",
+        "SELECT total_amount, payment_method, cash_received, gcash_amount, discount_amount FROM orders WHERE status = 'COMPLETED' AND settled_at >= ? AND settled_at < ?",
         [start, end],
       ),
       queryRows<{ total: number } & import("mysql2/promise").RowDataPacket>(
@@ -202,19 +204,88 @@ export const sendDailySalesReport = createServerFn({ method: "POST" })
         [start, end],
       ),
     ]);
-    const gross = orders.reduce((sum, order) => sum + Number(order.total_amount), 0);
-    const cash = orders.reduce((sum, order) => sum + Number(order.cash_received), 0);
-    const gcash = orders.reduce((sum, order) => sum + Number(order.gcash_amount), 0);
+    const gross = orders.reduce((sum, order) => sum + Number(order.total_amount ?? 0), 0);
+    const cash = orders.reduce((sum, order) => sum + Number(order.cash_received ?? 0), 0);
+    const gcash = orders.reduce((sum, order) => sum + Number(order.gcash_amount ?? 0), 0);
+    const discounts = orders.reduce((sum, order) => sum + Number(order.discount_amount ?? 0), 0);
+    const voidCount = Number(voids[0]?.total ?? 0);
+    const businessDate = `${data.day} (Asia/Manila)`;
+    const voidColor = voidCount > 0 ? "#F87171" : "#F5ECE2";
+    const html = `<!doctype html>
+<html lang="en">
+  <body style="margin:0;padding:24px;background:#120D0A;color:#F5ECE2;font-family:Arial,Helvetica,sans-serif;">
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse;background:#120D0A;">
+      <tr>
+        <td align="center" style="padding:12px;">
+          <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;max-width:620px;border:1px solid #33251C;border-radius:16px;background:#1C140F;border-collapse:separate;">
+            <tr>
+              <td style="padding:30px 30px 22px;">
+                <p style="margin:0 0 12px;color:#D98A4E;font-size:11px;font-weight:bold;letter-spacing:1.5px;">CANTILOUNGE MANGA &amp; BOOK CAFE &bull; DAILY X-READ</p>
+                <h1 style="margin:0;color:#F5ECE2;font-size:28px;line-height:1.25;">Daily Sales Summary</h1>
+                <p style="margin:9px 0 0;color:#A8988A;font-size:14px;">Business Date: ${businessDate}</p>
+              </td>
+            </tr>
+            <tr>
+              <td style="padding:0 30px 22px;">
+                <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse;background:#251B14;">
+                  <tr>
+                    <td style="padding:20px 22px;">
+                      <p style="margin:0 0 8px;color:#A8988A;font-size:11px;font-weight:bold;letter-spacing:1.2px;">GROSS SALES COLLECTED</p>
+                      <p style="margin:0;color:#D98A4E;font-size:30px;font-weight:bold;">PHP ${gross.toFixed(2)}</p>
+                    </td>
+                  </tr>
+                </table>
+              </td>
+            </tr>
+            <tr>
+              <td style="padding:0 30px 26px;">
+                <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse;">
+                  <tr>
+                    <td style="padding:12px 0;border-bottom:1px solid #2C2018;color:#A8988A;font-size:14px;">Cash Collected</td>
+                    <td align="right" style="padding:12px 0;border-bottom:1px solid #2C2018;color:#F5ECE2;font-size:14px;font-weight:bold;">PHP ${cash.toFixed(2)}</td>
+                  </tr>
+                  <tr>
+                    <td style="padding:12px 0;border-bottom:1px solid #2C2018;color:#A8988A;font-size:14px;">GCash Collected</td>
+                    <td align="right" style="padding:12px 0;border-bottom:1px solid #2C2018;color:#F5ECE2;font-size:14px;font-weight:bold;">PHP ${gcash.toFixed(2)}</td>
+                  </tr>
+                  <tr>
+                    <td style="padding:12px 0;border-bottom:1px solid #2C2018;color:#A8988A;font-size:14px;">Discounts Given</td>
+                    <td align="right" style="padding:12px 0;border-bottom:1px solid #2C2018;color:#F5ECE2;font-size:14px;font-weight:bold;">PHP ${discounts.toFixed(2)}</td>
+                  </tr>
+                  <tr>
+                    <td style="padding:12px 0;border-bottom:1px solid #2C2018;color:#A8988A;font-size:14px;">Total Completed Orders</td>
+                    <td align="right" style="padding:12px 0;border-bottom:1px solid #2C2018;color:#F5ECE2;font-size:14px;font-weight:bold;">${orders.length}</td>
+                  </tr>
+                  <tr>
+                    <td style="padding:12px 0;color:#A8988A;font-size:14px;">Voided / Cancelled Tickets</td>
+                    <td align="right" style="padding:12px 0;color:${voidColor};font-size:14px;font-weight:bold;">${voidCount}</td>
+                  </tr>
+                </table>
+              </td>
+            </tr>
+            <tr>
+              <td style="padding:18px 30px;border-top:1px solid #2C2018;color:#A8988A;font-size:11px;line-height:1.6;">
+                Automated X-Read Report &bull; CantiLounge Hub POS &bull; 218 Urbiztondo St., Cantilan, Surigao del Sur
+              </td>
+            </tr>
+          </table>
+        </td>
+      </tr>
+    </table>
+  </body>
+</html>`;
     await sendOwnerEmail(
       `CantiLounge daily X-Read — ${data.day}`,
       [
-        `Business date: ${data.day} (Asia/Manila)`,
+        `Business date: ${businessDate}`,
         `Gross Sales: PHP ${gross.toFixed(2)}`,
         `Cash: PHP ${cash.toFixed(2)}`,
         `GCash: PHP ${gcash.toFixed(2)}`,
+        `Discounts Given: PHP ${discounts.toFixed(2)}`,
         `Total Orders: ${orders.length}`,
-        `Voided Tickets: ${Number(voids[0]?.total ?? 0)}`,
+        `Voided / Cancelled Tickets: ${voidCount}`,
       ].join("\n"),
+      html,
     );
     return { sent: true, orderCount: orders.length };
   });
