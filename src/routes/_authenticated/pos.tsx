@@ -436,7 +436,6 @@ function PosPage() {
         setPaymentReference("");
         setCheckoutOpen(false);
         void qc.invalidateQueries({ queryKey: ["menu"] });
-        void qc.invalidateQueries({ queryKey: ["order-history"] });
         return;
       }
       let { data: savedOrder, error: verificationError } = await mysql
@@ -464,7 +463,6 @@ function PosPage() {
           _gcash_reference: paymentMethod === "GCASH" ? paymentReference.trim() || null : null,
         });
         if (settleError) {
-          void qc.invalidateQueries({ queryKey: ["order-history"] });
           toast.error(
             isMissingRpc(settleError.message, "settle_order")
               ? `Order #${r.order_number} was created but remains unpaid. Apply the latest Supabase checkout migration.`
@@ -535,7 +533,6 @@ function PosPage() {
       setPaymentReference("");
       setCheckoutOpen(false);
       qc.invalidateQueries({ queryKey: ["menu"] });
-      qc.invalidateQueries({ queryKey: ["order-history"] });
     } catch (error) {
       if (hold || resumedOrderId) {
         toast.error(
