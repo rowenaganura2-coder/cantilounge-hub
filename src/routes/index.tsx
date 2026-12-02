@@ -100,18 +100,7 @@ function LoginPage() {
                 <Loader2 className="animate-spin text-[#D4A373]" />
               </div>
             ) : staff.data && staff.data.length === 0 ? (
-              <>
-                <OwnerSetup onDone={() => staff.refetch()} />
-                <div className="mt-6 text-center">
-                  <button
-                    type="button"
-                    className="text-sm text-[#DCC7B3] transition hover:text-[#F5EBE0]"
-                    onClick={() => navigate({ to: "/signup" })}
-                  >
-                    Need to create the owner account? Sign up
-                  </button>
-                </div>
-              </>
+              <OwnerSetup onDone={() => staff.refetch()} />
             ) : !selected ? (
               <section>
                 <div className="mb-5 flex items-end justify-between gap-3">
@@ -119,13 +108,6 @@ function LoginPage() {
                     <p className="text-xs uppercase tracking-[0.25em] text-[#D4A373]">Clock in</p>
                     <h2 className="mt-2 font-display text-4xl text-[#FAF0E6] sm:text-5xl">Who's on shift?</h2>
                   </div>
-                  <button
-                    type="button"
-                    className="rounded-full border border-[#D4A373]/30 bg-[#D4A373]/10 px-3 py-1.5 text-xs font-semibold text-[#E9B988] transition hover:border-[#D4A373]/60 hover:bg-[#D4A373]/15"
-                    onClick={() => navigate({ to: "/signup" })}
-                  >
-                    Sign up
-                  </button>
                 </div>
                 <p className="mb-6 max-w-xl text-sm text-[#C8B6A6]">
                   Select your profile, then enter your PIN to clock in.
