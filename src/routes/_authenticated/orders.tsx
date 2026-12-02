@@ -1,11 +1,11 @@
-import { createFileRoute, redirect, useNavigate } from "@tanstack/react-router";
+import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { Component, useMemo, useState, type ReactNode } from "react";
 import { ReceiptText } from "lucide-react";
 import { mysql } from "@/integrations/mysql/client";
 import type { Database } from "@/integrations/mysql/types";
-import { peso } from "@/lib/staff-auth";
+import { peso, type Role } from "@/lib/staff-auth";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import {
@@ -17,6 +17,8 @@ import {
 } from "@/components/ui/dialog";
 import { TicketEditor } from "@/routes/_authenticated/pos";
 import { sendDailySalesReport, sendVoidAlert } from "@/lib/notification.functions";
+import { requireRouteRoles } from "@/lib/route-access";
+import { LiveOrderQueue } from "@/components/live-order-queue";
 
 type Order = Database["public"]["Tables"]["orders"]["Row"];
 type OrderItem = Database["public"]["Tables"]["order_items"]["Row"];
@@ -75,11 +77,15 @@ function currentManilaDay() {
 }
 
 export const Route = createFileRoute("/_authenticated/orders")({
-  beforeLoad: ({ context }) => {
-    if (!context.staff.roles.some((role) => ["ADMIN", "MANAGER", "CASHIER"].includes(role))) {
-      throw redirect({ to: "/pos" });
-    }
-  },
+  beforeLoad: ({ context }) =>
+    requireRouteRoles(context.staff.roles, [
+      "OWNER",
+      "ADMIN",
+      "MANAGER",
+      "CASHIER",
+      "BARISTA",
+      "KITCHEN",
+    ]),
   head: () => ({
     meta: [
       { title: "Order History — CantiLounge Hub" },
@@ -125,10 +131,41 @@ class OrdersErrorBoundary extends Component<{ children: ReactNode }, { hasError:
 }
 
 function OrdersRoute() {
+  const { staff } = Route.useRouteContext();
+  if (!staff.roles.some((role) => role === "OWNER" || role === "ADMIN")) {
+    return <LiveOrderQueue roles={staff.roles} />;
+  }
+  return <AdminOrdersWorkspace roles={staff.roles} />;
+}
+
+function AdminOrdersWorkspace({ roles }: { roles: Role[] }) {
+  const [view, setView] = useState<"history" | "queue">("history");
   return (
-    <OrdersErrorBoundary>
-      <OrderHistoryPage />
-    </OrdersErrorBoundary>
+    <>
+      <div className="flex justify-end gap-2 bg-[#1A120F] px-4 pt-4 sm:px-6">
+        <Button
+          variant={view === "history" ? "default" : "outline"}
+          onClick={() => setView("history")}
+          className="h-9"
+        >
+          Order history
+        </Button>
+        <Button
+          variant={view === "queue" ? "default" : "outline"}
+          onClick={() => setView("queue")}
+          className="h-9"
+        >
+          Live queue
+        </Button>
+      </div>
+      {view === "queue" ? (
+        <LiveOrderQueue roles={roles} />
+      ) : (
+        <OrdersErrorBoundary>
+          <OrderHistoryPage />
+        </OrdersErrorBoundary>
+      )}
+    </>
   );
 }
 
@@ -550,7 +587,7 @@ function OrderHistoryPage() {
                   className="h-10 rounded-lg border border-[#4A3831] bg-[#1C120E] px-3 text-sm text-[#FAF0E6] [color-scheme:dark]"
                 />
               </label>
-              {staff.roles.includes("ADMIN") && (
+              {staff.roles.some((role) => role === "OWNER" || role === "ADMIN") && (
                 <Button
                   type="button"
                   disabled={sendingReport}

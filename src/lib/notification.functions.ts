@@ -37,7 +37,12 @@ type IngredientAlert = {
 
 export const sendLowStockAlerts = createServerFn({ method: "POST" })
   .middleware([requireMysqlAuth])
-  .handler(async () => {
+  .handler(async ({ context }) => {
+    if (
+      !context.roles.some((role) => ["OWNER", "ADMIN", "MANAGER", "CASHIER"].includes(role))
+    ) {
+      throw new Error("Forbidden");
+    }
     const { execute, queryRows } = await import("@/integrations/mysql/db.server");
     const ingredients = await queryRows<IngredientAlert>(
       "SELECT id, name, unit, current_stock, reorder_level, is_available, expires_at, low_stock_notified_at FROM ingredients",

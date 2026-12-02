@@ -22,6 +22,7 @@ import { db, type CachedMenuItem, type CachedCategory } from "@/lib/offline-db";
 import { enqueueOrder, useSync } from "@/lib/sync";
 import { peso } from "@/lib/staff-auth";
 import { sendLowStockAlerts, sendVoidAlert } from "@/lib/notification.functions";
+import { requireRouteRoles } from "@/lib/route-access";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { CafeLogo } from "@/components/cafe-logo";
@@ -34,6 +35,8 @@ import {
 } from "@/components/ui/dialog";
 
 export const Route = createFileRoute("/_authenticated/pos")({
+  beforeLoad: ({ context }) =>
+    requireRouteRoles(context.staff.roles, ["OWNER", "ADMIN", "MANAGER", "CASHIER"]),
   head: () => ({
     meta: [
       { title: "POS — CantiLounge Hub" },
@@ -173,6 +176,8 @@ function PosPage() {
   const qc = useQueryClient();
   const notifyLowStock = useServerFn(sendLowStockAlerts);
   const { staff } = Route.useRouteContext();
+  const isAdmin = staff.roles.some((role) => role === "OWNER" || role === "ADMIN");
+  const canManageAvailability = isAdmin || staff.roles.includes("MANAGER");
   const online = useSync((s) => s.online);
   const { data, isLoading } = useQuery({ queryKey: ["menu"], queryFn: fetchMenu });
   const [cat, setCat] = useState<string | null>(null);
@@ -625,34 +630,26 @@ function PosPage() {
                   Saved menu · live load failed
                 </span>
               )}
-              <Button
-                variant="outline"
-                onClick={() => {
-                  if (!staff.roles.some((role) => role === "ADMIN" || role === "MANAGER")) {
-                    toast.error("Only managers and admins can manage menu items.");
-                    return;
-                  }
-                  setMenuManagerOpen(true);
-                }}
-                className="h-10 border-[#D4A373]/40 bg-[#251A15] px-3 text-xs text-[#E9B988] hover:bg-[#D4A373]/10"
-              >
-                <Plus className="mr-1.5 size-4" />
-                Manage menu
-              </Button>
-              <Button
-                variant="outline"
-                onClick={() => {
-                  if (!staff.roles.some((role) => role === "ADMIN" || role === "MANAGER")) {
-                    toast.error("Only managers and admins can edit menu photos.");
-                    return;
-                  }
-                  setPhotoEditorOpen(true);
-                }}
-                className="h-10 border-[#D4A373]/40 bg-[#251A15] px-3 text-xs text-[#E9B988] hover:bg-[#D4A373]/10"
-              >
-                <ImagePlus className="mr-1.5 size-4" />
-                Edit photos
-              </Button>
+              {canManageAvailability && (
+                <Button
+                  variant="outline"
+                  onClick={() => setMenuManagerOpen(true)}
+                  className="h-10 border-[#D4A373]/40 bg-[#251A15] px-3 text-xs text-[#E9B988] hover:bg-[#D4A373]/10"
+                >
+                  <Plus className="mr-1.5 size-4" />
+                  {isAdmin ? "Manage menu" : "Menu availability"}
+                </Button>
+              )}
+              {isAdmin && (
+                <Button
+                  variant="outline"
+                  onClick={() => setPhotoEditorOpen(true)}
+                  className="h-10 border-[#D4A373]/40 bg-[#251A15] px-3 text-xs text-[#E9B988] hover:bg-[#D4A373]/10"
+                >
+                  <ImagePlus className="mr-1.5 size-4" />
+                  Edit photos
+                </Button>
+              )}
             </div>
           </header>
 
@@ -1085,6 +1082,7 @@ function PosPage() {
         open={menuManagerOpen}
         items={data?.menu ?? []}
         categories={data?.categories ?? []}
+        adminOnly={isAdmin}
         offline={!online}
         loadIssue={data?.cacheError}
         onClose={() => setMenuManagerOpen(false)}
@@ -1908,6 +1906,7 @@ export function MenuItemManager({
   open,
   items,
   categories,
+  adminOnly,
   offline,
   loadIssue,
   onClose,
@@ -1916,6 +1915,7 @@ export function MenuItemManager({
   open: boolean;
   items: CachedMenuItem[];
   categories: CachedCategory[];
+  adminOnly: boolean;
   offline: boolean;
   loadIssue?: string | undefined;
   onClose: () => void;
@@ -2060,17 +2060,34 @@ export function MenuItemManager({
     }
   };
 
+  const setItemAvailability = async (item: CachedMenuItem, isAvailable: boolean) => {
+    setBusyItemId(item.id);
+    try {
+      const { error } = await mysql
+        .from("menu_items")
+        .update({ is_available: isAvailable })
+        .eq("id", item.id);
+      if (error) throw new Error(error.message);
+      toast.success(`${item.name} marked ${isAvailable ? "available" : "unavailable"}`);
+      onChanged();
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Could not update menu availability");
+    } finally {
+      setBusyItemId(null);
+    }
+  };
+
   return (
     <Dialog open={open} onOpenChange={(isOpen) => !isOpen && onClose()}>
       <DialogContent className="w-[calc(100vw-1rem)] max-h-[calc(100dvh-1rem)] overflow-y-auto border-[#332017] bg-[#1C120E] p-4 text-[#FAF0E6] sm:w-full sm:max-h-[90vh] sm:max-w-2xl sm:rounded-lg sm:p-6">
         <DialogHeader>
           <DialogTitle className="pr-8 font-display text-xl sm:text-2xl">
-            Manage menu items
+            {adminOnly ? "Manage menu items" : "Menu availability"}
           </DialogTitle>
         </DialogHeader>
         {offline ? (
           <p role="alert" className="text-sm text-amber-200">
-            Connect to the internet to add, remove, or restore menu items.
+            Connect to the internet to update menu items.
           </p>
         ) : (
           <div className="space-y-5">
@@ -2080,96 +2097,98 @@ export function MenuItemManager({
                 will be shown when saving.
               </p>
             )}
-            {categories.length === 0 && (
+            {adminOnly && categories.length === 0 && (
               <p role="alert" className="text-sm text-amber-200">
                 No categories are loaded. Check the menu connection and refresh before adding an
                 item.
               </p>
             )}
-            <form
-              onSubmit={(event) => void saveItem(event)}
-              className="space-y-3 rounded-2xl border border-[#442E24] bg-[#120B09]/60 p-3 sm:p-4"
-            >
-              <h3 className="text-xs font-semibold uppercase tracking-[0.16em] text-[#E9B988]">
-                {editingItemId ? "Edit menu item" : "Add a drink or menu item"}
-              </h3>
-              <div className="grid gap-3 sm:grid-cols-2">
-                <Input
-                  required
-                  maxLength={100}
-                  placeholder="Item name"
-                  value={name}
-                  onChange={(event) => setName(event.target.value)}
-                  className="border-[#3A261D] bg-[#1C120E]"
-                />
-                <Input
-                  required
-                  type="number"
-                  min="0.01"
-                  step="0.01"
-                  placeholder="Price (₱)"
-                  value={price}
-                  onChange={(event) => setPrice(event.target.value)}
-                  className="border-[#3A261D] bg-[#1C120E] font-mono"
-                />
-                <select
-                  required
-                  aria-label="Menu item category"
-                  value={categoryId}
-                  onChange={(event) => setCategoryId(event.target.value)}
-                  className="h-10 min-w-0 rounded-md border border-[#3A261D] bg-[#1C120E] px-3 text-sm"
-                >
-                  {categories.map((category) => (
-                    <option key={category.id} value={category.id}>
-                      {category.name}
-                    </option>
-                  ))}
-                </select>
-                <select
-                  aria-label="Menu item station"
-                  value={station}
-                  onChange={(event) => setStation(event.target.value as "BARISTA" | "KITCHEN")}
-                  className="h-10 min-w-0 rounded-md border border-[#3A261D] bg-[#1C120E] px-3 text-sm"
-                >
-                  <option value="BARISTA">Barista</option>
-                  <option value="KITCHEN">Kitchen</option>
-                </select>
-              </div>
-              <label className="flex items-center gap-2 text-sm text-[#C8B6A6]">
-                <input
-                  type="checkbox"
-                  checked={isAvailable}
-                  onChange={(event) => setIsAvailable(event.target.checked)}
-                  className="size-4 accent-[#B85D19]"
-                />
-                In stock and available on the POS
-              </label>
-              <div className="grid grid-cols-1 gap-2 sm:flex sm:flex-wrap">
-                <Button
-                  type="submit"
-                  disabled={saving || categories.length === 0}
-                  className="w-full sm:w-auto"
-                >
-                  {saving ? (
-                    <Loader2 className="mr-2 size-4 animate-spin" />
-                  ) : (
-                    <Plus className="mr-2 size-4" />
-                  )}
-                  {editingItemId ? "Save changes" : "Add item"}
-                </Button>
-                {editingItemId && (
-                  <Button
-                    type="button"
-                    variant="outline"
-                    disabled={saving}
-                    onClick={resetForm}
-                    className="w-full border-[#4A3831] sm:w-auto"
+            {adminOnly && (
+              <form
+                onSubmit={(event) => void saveItem(event)}
+                className="space-y-3 rounded-2xl border border-[#442E24] bg-[#120B09]/60 p-3 sm:p-4"
+              >
+                <h3 className="text-xs font-semibold uppercase tracking-[0.16em] text-[#E9B988]">
+                  {editingItemId ? "Edit menu item" : "Add a drink or menu item"}
+                </h3>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <Input
+                    required
+                    maxLength={100}
+                    placeholder="Item name"
+                    value={name}
+                    onChange={(event) => setName(event.target.value)}
+                    className="border-[#3A261D] bg-[#1C120E]"
+                  />
+                  <Input
+                    required
+                    type="number"
+                    min="0.01"
+                    step="0.01"
+                    placeholder="Price (₱)"
+                    value={price}
+                    onChange={(event) => setPrice(event.target.value)}
+                    className="border-[#3A261D] bg-[#1C120E] font-mono"
+                  />
+                  <select
+                    required
+                    aria-label="Menu item category"
+                    value={categoryId}
+                    onChange={(event) => setCategoryId(event.target.value)}
+                    className="h-10 min-w-0 rounded-md border border-[#3A261D] bg-[#1C120E] px-3 text-sm"
                   >
-                    Cancel edit
+                    {categories.map((category) => (
+                      <option key={category.id} value={category.id}>
+                        {category.name}
+                      </option>
+                    ))}
+                  </select>
+                  <select
+                    aria-label="Menu item station"
+                    value={station}
+                    onChange={(event) => setStation(event.target.value as "BARISTA" | "KITCHEN")}
+                    className="h-10 min-w-0 rounded-md border border-[#3A261D] bg-[#1C120E] px-3 text-sm"
+                  >
+                    <option value="BARISTA">Barista</option>
+                    <option value="KITCHEN">Kitchen</option>
+                  </select>
+                </div>
+                <label className="flex items-center gap-2 text-sm text-[#C8B6A6]">
+                  <input
+                    type="checkbox"
+                    checked={isAvailable}
+                    onChange={(event) => setIsAvailable(event.target.checked)}
+                    className="size-4 accent-[#B85D19]"
+                  />
+                  In stock and available on the POS
+                </label>
+                <div className="grid grid-cols-1 gap-2 sm:flex sm:flex-wrap">
+                  <Button
+                    type="submit"
+                    disabled={saving || categories.length === 0}
+                    className="w-full sm:w-auto"
+                  >
+                    {saving ? (
+                      <Loader2 className="mr-2 size-4 animate-spin" />
+                    ) : (
+                      <Plus className="mr-2 size-4" />
+                    )}
+                    {editingItemId ? "Save changes" : "Add item"}
                   </Button>
-                )}
-              </div>
-            </form>
+                  {editingItemId && (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      disabled={saving}
+                      onClick={resetForm}
+                      className="w-full border-[#4A3831] sm:w-auto"
+                    >
+                      Cancel edit
+                    </Button>
+                  )}
+                </div>
+              </form>
+            )}
             <section className="space-y-2">
               <h3 className="text-xs font-semibold uppercase tracking-[0.16em] text-[#A98D7D]">
                 Current and removed items
@@ -2184,14 +2203,30 @@ export function MenuItemManager({
                       <div className="min-w-0 flex-1">
                         <p className="truncate font-medium text-[#FAF0E6]">{item.name}</p>
                         <p className="text-xs text-[#A98D7D]">
-                          {peso(item.base_price)} ·{" "}
-                          {categories.find((category) => category.id === item.category_id)?.name ??
-                            "Menu"}
+                          {adminOnly && `${peso(item.base_price)} · `}
+                          {adminOnly
+                            ? (categories.find((category) => category.id === item.category_id)
+                                ?.name ?? "Menu")
+                            : item.target_station}
                           {item.is_available ? " · in stock" : " · out of stock"}
                           {!item.is_active && " · removed"}
                         </p>
                       </div>
-                      {item.is_active && (
+                      {!adminOnly && item.is_active && (
+                        <label className="flex items-center gap-2 text-xs text-[#C8B6A6]">
+                          Available
+                          <input
+                            type="checkbox"
+                            checked={item.is_available}
+                            disabled={busyItemId === item.id}
+                            onChange={(event) =>
+                              void setItemAvailability(item, event.target.checked)
+                            }
+                            className="size-4 accent-[#B85D19]"
+                          />
+                        </label>
+                      )}
+                      {adminOnly && item.is_active && (
                         <Button
                           type="button"
                           size="sm"
@@ -2204,38 +2239,39 @@ export function MenuItemManager({
                           Edit
                         </Button>
                       )}
-                      {item.is_active ? (
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="outline"
-                          disabled={busyItemId === item.id}
-                          onClick={() => void removeItem(item)}
-                          className="w-full border-rose-400/35 text-rose-200 hover:bg-rose-950/40 sm:w-auto"
-                        >
-                          {busyItemId === item.id ? (
-                            <Loader2 className="size-4 animate-spin" />
-                          ) : (
-                            <Archive className="mr-1.5 size-4" />
-                          )}
-                          Remove
-                        </Button>
-                      ) : (
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="outline"
-                          disabled={busyItemId === item.id}
-                          onClick={() => void restoreItem(item)}
-                          className="w-full border-[#D4A373]/40 text-[#E9B988] sm:w-auto"
-                        >
-                          {busyItemId === item.id ? (
-                            <Loader2 className="size-4 animate-spin" />
-                          ) : (
-                            "Restore"
-                          )}
-                        </Button>
-                      )}
+                      {adminOnly &&
+                        (item.is_active ? (
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            disabled={busyItemId === item.id}
+                            onClick={() => void removeItem(item)}
+                            className="w-full border-rose-400/35 text-rose-200 hover:bg-rose-950/40 sm:w-auto"
+                          >
+                            {busyItemId === item.id ? (
+                              <Loader2 className="size-4 animate-spin" />
+                            ) : (
+                              <Archive className="mr-1.5 size-4" />
+                            )}
+                            Remove
+                          </Button>
+                        ) : (
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            disabled={busyItemId === item.id}
+                            onClick={() => void restoreItem(item)}
+                            className="w-full border-[#D4A373]/40 text-[#E9B988] sm:w-auto"
+                          >
+                            {busyItemId === item.id ? (
+                              <Loader2 className="size-4 animate-spin" />
+                            ) : (
+                              "Restore"
+                            )}
+                          </Button>
+                        ))}
                     </li>
                   ))}
                 </ul>

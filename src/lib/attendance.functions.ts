@@ -32,10 +32,11 @@ function distance(left: number[], right: number[]) {
   return Math.sqrt(total);
 }
 
-async function findMatch(descriptor: number[]) {
+async function findMatch(descriptor: number[], userId: string) {
   const { queryRows } = await import("@/integrations/mysql/db.server");
   const faceRecords = await queryRows<FaceRecord>(
-    "SELECT user_id, descriptor FROM staff_face_descriptors",
+    "SELECT user_id, descriptor FROM staff_face_descriptors WHERE user_id = ?",
+    [userId],
   );
   const matches = faceRecords
     .flatMap((profile) => {
@@ -68,9 +69,9 @@ export const saveFaceEnrollment = createServerFn({ method: "POST" })
 export const matchStaffFace = createServerFn({ method: "POST" })
   .middleware([requireMysqlAuth])
   .validator((input) => z.object({ descriptor: descriptorInput }).parse(input))
-  .handler(async ({ data }) => {
+  .handler(async ({ data, context }) => {
     const { queryRows } = await import("@/integrations/mysql/db.server");
-    const profile = await findMatch(data.descriptor);
+    const profile = await findMatch(data.descriptor, context.userId);
     if (!profile) return null;
     const [roles, shifts] = await Promise.all([
       queryRows<{ role: string } & import("mysql2/promise").RowDataPacket>(
@@ -92,8 +93,8 @@ export const matchStaffFace = createServerFn({ method: "POST" })
 export const recordFaceAttendance = createServerFn({ method: "POST" })
   .middleware([requireMysqlAuth])
   .validator((input) => clockActionInput.parse(input))
-  .handler(async ({ data }) => {
-    const profile = await findMatch(data.descriptor);
+  .handler(async ({ data, context }) => {
+    const profile = await findMatch(data.descriptor, context.userId);
     if (!profile) throw new Error("No matching staff face was found.");
     const { runMysqlRpc } = await import("@/integrations/mysql/rpc.server");
     await runMysqlRpc("record_verified_attendance", {

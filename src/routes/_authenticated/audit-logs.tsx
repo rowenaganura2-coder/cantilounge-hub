@@ -8,10 +8,12 @@ import { toast } from "sonner";
 import { mysql } from "@/integrations/mysql/client";
 import { createDatabaseBackup, restoreDatabaseBackup } from "@/lib/backup.functions";
 import { hasAny } from "@/lib/staff-auth";
+import { requireRouteRoles } from "@/lib/route-access";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 
 export const Route = createFileRoute("/_authenticated/audit-logs")({
+  beforeLoad: ({ context }) => requireRouteRoles(context.staff.roles, ["OWNER", "ADMIN"]),
   head: () => ({
     meta: [
       { title: "Audit Trail — CantiLounge Hub" },
@@ -111,7 +113,7 @@ async function decryptBackup(envelope: z.infer<typeof encryptedBackupSchema>, pa
 
 function AuditLogsPage() {
   const { staff } = Route.useRouteContext();
-  const isAdmin = hasAny(staff.roles, ["ADMIN"]);
+  const isAdmin = hasAny(staff.roles, ["OWNER", "ADMIN"]);
   const qc = useQueryClient();
   const createBackup = useServerFn(createDatabaseBackup);
   const restoreBackup = useServerFn(restoreDatabaseBackup);

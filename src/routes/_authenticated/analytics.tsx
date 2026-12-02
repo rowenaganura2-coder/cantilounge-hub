@@ -1,4 +1,4 @@
-import { createFileRoute, redirect } from "@tanstack/react-router";
+import { createFileRoute } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import {
@@ -14,6 +14,7 @@ import {
 import { TrendingUp } from "lucide-react";
 import { mysql } from "@/integrations/mysql/client";
 import { peso } from "@/lib/staff-auth";
+import { requireRouteRoles } from "@/lib/route-access";
 
 type Interval = "week" | "month";
 type DailyIncome = { day: string; revenue: number; order_count: number };
@@ -21,7 +22,7 @@ type IncomePoint = { key: string; label: string; income: number };
 
 export const Route = createFileRoute("/_authenticated/analytics")({
   beforeLoad: ({ context }) => {
-    if (!context.staff.roles.includes("ADMIN")) throw redirect({ to: "/pos" });
+    requireRouteRoles(context.staff.roles, ["OWNER", "ADMIN"]);
   },
   head: () => ({
     meta: [

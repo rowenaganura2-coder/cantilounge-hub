@@ -42,7 +42,8 @@ export function clearStaffSessionCache() {
   localStorage.removeItem(KEY);
 }
 
-export function homeFor(roles: Role[]): "/pos" | "/clock" {
-  if (roles.some((r) => ["ADMIN", "MANAGER", "CASHIER"].includes(r))) return "/pos";
+export function homeFor(roles: Role[]): "/pos" | "/orders" | "/clock" {
+  if (roles.some((r) => ["OWNER", "ADMIN", "MANAGER", "CASHIER"].includes(r))) return "/pos";
+  if (roles.some((r) => r === "BARISTA" || r === "KITCHEN")) return "/orders";
   return "/clock";
 }

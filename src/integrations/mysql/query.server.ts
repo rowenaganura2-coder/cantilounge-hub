@@ -139,46 +139,108 @@ function whereClause(table: string, filters: MysqlQueryInput["filters"]) {
   return { sql: clauses.length ? ` WHERE ${clauses.join(" AND ")}` : "", values };
 }
 
-async function assertPermission(table: string, operation: string, actor: Awaited<ReturnType<typeof requireStaff>>) {
-  const managerTables = new Set([
-    "ingredients",
-    "recipe_ingredients",
-    "stock_transactions",
-    "staff_profiles",
-    "user_roles",
-    "audit_logs",
-    "staff_face_descriptors",
-  ]);
-  if (managerTables.has(table) && !actor.roles.some((role) => role === "OWNER" || role === "ADMIN" || role === "MANAGER")) {
-    if (!["staff_profiles", "user_roles", "staff_face_descriptors"].includes(table)) {
-      throw new Error("Forbidden");
-    }
+export type StaffActor = Awaited<ReturnType<typeof requireStaff>>;
+export type PermissionActor = Pick<StaffActor, "id" | "roles">;
+
+function isAdmin(actor: PermissionActor) {
+  return actor.roles.some((role) => role === "OWNER" || role === "ADMIN");
+}
+
+function isManager(actor: PermissionActor) {
+  return isAdmin(actor) || actor.roles.includes("MANAGER");
+}
+
+export function assertPermission(
+  table: string,
+  operation: string,
+  actor: PermissionActor,
+  values: unknown,
+) {
+  const admin = isAdmin(actor);
+  const manager = isManager(actor);
+  const readOnly = operation === "select";
+  const record =
+    values && typeof values === "object" && !Array.isArray(values)
+      ? values as Record<string, unknown>
+      : {};
+
+  if (table === "staff_profiles") {
+    if (!readOnly) throw new Error("Staff account changes must use staff management operations.");
+    if (admin || (manager && readOnly)) return null;
+    return actor.id;
   }
-  if (table === "audit_logs" && operation !== "select") throw new Error("Audit logs are append-only.");
-  if (
-    ["menu_items", "categories"].includes(table) &&
-    operation !== "select" &&
-    !actor.roles.some((role) => ["OWNER", "ADMIN", "MANAGER"].includes(role))
-  ) {
+  if (table === "user_roles") {
+    if (admin && readOnly) return null;
+    if (readOnly) return actor.id;
     throw new Error("Forbidden");
   }
-  if (
-    (table === "staff_profiles" || table === "user_roles" || table === "staff_face_descriptors" || table === "attendance_logs") &&
-    !actor.roles.some((role) => ["OWNER", "ADMIN", "MANAGER"].includes(role))
-  ) {
-    const target = actor.id;
+  if (table === "staff_face_descriptors") {
+    if (admin && readOnly) return null;
+    if (readOnly || operation === "upsert") return actor.id;
+    throw new Error("Forbidden");
+  }
+  if (table === "attendance_logs") {
+    if (manager && readOnly) return null;
+    if (readOnly) return actor.id;
+    throw new Error("Attendance changes must use verified attendance.");
+  }
+  if (table === "audit_logs") {
+    if (admin && readOnly) return null;
+    throw new Error("Audit logs are admin-only and append-only.");
+  }
+  if (table === "ingredients") {
+    if (!manager) throw new Error("Forbidden");
+    if (operation === "update" && Object.keys(record).includes("current_stock")) {
+      throw new Error("Use adjust_stock to change ingredient stock.");
+    }
+    if (!admin && ["insert", "upsert", "delete"].includes(operation)) {
+      throw new Error("Only an owner or admin can manage ingredient records.");
+    }
+    return null;
+  }
+  if (table === "recipe_ingredients" || table === "stock_transactions") {
+    if (!manager || !readOnly) throw new Error("Forbidden");
+    return null;
+  }
+  if (table === "menu_items") {
+    const hasPosAccess = actor.roles.some((role) =>
+      ["OWNER", "ADMIN", "MANAGER", "CASHIER"].includes(role),
+    );
+    if (readOnly && hasPosAccess) return null;
+    if (admin) return null;
+    if (!admin && operation === "update" && Object.keys(record).every((key) => key === "is_available")) {
+      return null;
+    }
+    throw new Error("Forbidden");
+  }
+  if (table === "categories") {
+    if (readOnly && actor.roles.some((role) =>
+      ["OWNER", "ADMIN", "MANAGER", "CASHIER"].includes(role),
+    )) return null;
+    if (admin) return null;
+    throw new Error("Forbidden");
+  }
+  if (table === "orders") {
     if (
-      operation !== "select" &&
-      !(table === "staff_face_descriptors" && operation === "upsert")
-    ) {
-      throw new Error("Forbidden");
-    }
-    return target;
+      readOnly &&
+      actor.roles.some((role) => ["OWNER", "ADMIN", "MANAGER", "CASHIER"].includes(role))
+    ) return null;
+    throw new Error("Order changes must use the authorized order operations.");
   }
-  if (table === "audit_logs" && !actor.roles.some((role) => ["OWNER", "ADMIN"].includes(role))) {
+  if (table === "order_items") {
+    if (
+      readOnly &&
+      actor.roles.some((role) => ["OWNER", "ADMIN", "MANAGER", "CASHIER"].includes(role))
+    ) return null;
+    throw new Error("Order item changes must use the authorized order operations.");
+  }
+  if (table === "order_audit_logs") {
+    if (readOnly && actor.roles.some((role) =>
+      ["OWNER", "ADMIN", "MANAGER"].includes(role),
+    )) return null;
     throw new Error("Forbidden");
   }
-  return null;
+  throw new Error("Forbidden");
 }
 
 type SelectionRelation = { relation: string; fields: string[]; nested: SelectionRelation[] };
@@ -287,14 +349,43 @@ async function runQuery(input: MysqlQueryInput) {
   if (!tableNames.includes(table)) throw new Error(`Unknown table: ${table}`);
   const { requireStaff } = await import("./auth.server");
   const actor = await requireStaff();
-  const ownId = await assertPermission(table, operation, actor);
+  const ownId = assertPermission(table, operation, actor, input.values);
   const scopedFilters = ownId
     ? [...filters, { column: ["user_roles", "attendance_logs", "staff_face_descriptors"].includes(table) ? "user_id" : "id", operator: "eq" as const, value: ownId }]
     : filters;
   scopedFilters.forEach((filter) => assertColumn(table, filter.column));
   if (operation === "select") {
     const { selected, nested } = parseSelection(selection, table);
+    if (!isAdmin(actor) && table === "staff_profiles" && selected.includes("hourly_rate")) {
+      throw new Error("Forbidden");
+    }
+    if (!isAdmin(actor) && table === "staff_profiles" && nested.some((item) => item.relation === "user_roles")) {
+      throw new Error("Forbidden");
+    }
+    if (
+      !isAdmin(actor) &&
+      nested.some(
+        (relation) =>
+          relation.relation === "staff_profiles" && relation.fields.includes("hourly_rate"),
+      )
+    ) {
+      throw new Error("Forbidden");
+    }
     const where = whereClause(table, scopedFilters);
+    const activeOrderScope =
+      !isAdmin(actor) && isManager(actor)
+        ? table === "orders"
+          ? " AND status NOT IN ('COMPLETED', 'CANCELLED')"
+          : table === "order_items"
+            ? " AND EXISTS (SELECT 1 FROM orders active_order WHERE active_order.id = order_items.order_id AND active_order.status NOT IN ('COMPLETED', 'CANCELLED'))"
+            : ""
+        : !isAdmin(actor) && actor.roles.includes("CASHIER")
+          ? table === "orders"
+            ? " AND status NOT IN ('COMPLETED', 'CANCELLED')"
+            : table === "order_items"
+              ? " AND EXISTS (SELECT 1 FROM orders active_order WHERE active_order.id = order_items.order_id AND active_order.status NOT IN ('COMPLETED', 'CANCELLED'))"
+              : ""
+          : "";
     const sort = order.map(({ column, ascending }) => {
       assertColumn(table, column);
       return `${identifier(column)} ${ascending ? "ASC" : "DESC"}`;
@@ -305,12 +396,12 @@ async function runQuery(input: MysqlQueryInput) {
       head
         ? Promise.resolve([])
         : queryRows<Record<string, unknown> & import("mysql2/promise").RowDataPacket>(
-            `SELECT ${fields} FROM ${from}${where.sql}${sort.length ? ` ORDER BY ${sort.join(", ")}` : ""} LIMIT ${limit} OFFSET ${offset}`,
+            `SELECT ${fields} FROM ${from}${where.sql}${activeOrderScope}${sort.length ? ` ORDER BY ${sort.join(", ")}` : ""} LIMIT ${limit} OFFSET ${offset}`,
             where.values,
           ),
       count
         ? queryRows<{ total: number } & import("mysql2/promise").RowDataPacket>(
-            `SELECT COUNT(*) AS total FROM ${from}${where.sql}`,
+            `SELECT COUNT(*) AS total FROM ${from}${where.sql}${activeOrderScope}`,
             where.values,
           )
         : Promise.resolve([]),

@@ -16,10 +16,13 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { peso } from "@/lib/staff-auth";
 import { sendLowStockAlerts } from "@/lib/notification.functions";
+import { requireRouteRoles } from "@/lib/route-access";
 
 type Ingredient = Database["public"]["Tables"]["ingredients"]["Row"];
 
 export const Route = createFileRoute("/_authenticated/inventory")({
+  beforeLoad: ({ context }) =>
+    requireRouteRoles(context.staff.roles, ["OWNER", "ADMIN", "MANAGER"]),
   head: () => ({
     meta: [
       { title: "Inventory & Recipes — CantiLounge Hub" },
@@ -35,6 +38,8 @@ export const Route = createFileRoute("/_authenticated/inventory")({
 });
 
 function InventoryPage() {
+  const { staff } = Route.useRouteContext();
+  const isAdmin = staff.roles.some((role) => role === "OWNER" || role === "ADMIN");
   const online = useSync((state) => state.online);
   const qc = useQueryClient();
   const [menuManagerOpen, setMenuManagerOpen] = useState(false);
@@ -77,25 +82,30 @@ function InventoryPage() {
     <div className="min-w-0 p-3 sm:p-6">
       <h1 className="mb-4 text-2xl sm:mb-6 sm:text-3xl">Inventory & Recipes</h1>
       <Tabs defaultValue="stock">
-        <TabsList className="grid h-auto w-full grid-cols-2">
+        <TabsList className={`grid h-auto w-full ${isAdmin ? "grid-cols-2" : "grid-cols-1"}`}>
           <TabsTrigger value="stock" className="px-2 text-xs sm:text-sm">
             Stock
           </TabsTrigger>
-          <TabsTrigger value="menu" className="px-2 text-xs sm:text-sm">
-            Menu & recipes
-          </TabsTrigger>
+          {isAdmin && (
+            <TabsTrigger value="menu" className="px-2 text-xs sm:text-sm">
+              Menu & recipes
+            </TabsTrigger>
+          )}
         </TabsList>
         <TabsContent value="stock">
           <StockTab onManageMenu={() => setMenuManagerOpen(true)} />
         </TabsContent>
-        <TabsContent value="menu">
-          <MenuTab onManageMenu={() => setMenuManagerOpen(true)} />
-        </TabsContent>
+        {isAdmin && (
+          <TabsContent value="menu">
+            <MenuTab onManageMenu={() => setMenuManagerOpen(true)} />
+          </TabsContent>
+        )}
       </Tabs>
       <MenuItemManager
         open={menuManagerOpen}
         items={menuItems ?? []}
         categories={categories ?? []}
+        adminOnly={isAdmin}
         offline={!online}
         loadIssue={menuItemsError?.message ?? categoriesError?.message ?? undefined}
         onClose={() => setMenuManagerOpen(false)}

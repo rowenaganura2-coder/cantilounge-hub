@@ -345,9 +345,17 @@ export async function runMysqlRpc(name: string, args: Record<string, unknown>) {
     if (!Number.isInteger(breakMinutes) || breakMinutes < 0 || breakMinutes > 240) {
       throw new Error("Break minutes must be between 0 and 240.");
     }
-    if (verification === "PIN_OVERRIDE" && (overrideBy !== actor.id || !(await hasRole(actor.id, "ADMIN")))) {
+    if (
+      verification === "PIN_OVERRIDE" &&
+      (overrideBy !== actor.id || !actor.roles.some((role) => ["OWNER", "ADMIN"].includes(role)))
+    ) {
       throw new Error("Only an authenticated admin can authorize a PIN override.");
     }
+    if (verification === "FACE_ID" && targetUserId !== actor.id) {
+      throw new Error("Staff can only clock themselves in or out.");
+    }
+    const auditRole =
+      verification === "PIN_OVERRIDE" ? (actor.roles[0] ?? "ADMIN") : "SYSTEM";
     return withTransaction(async (connection) => {
       const [users] = await connection.execute<({ id: string } & import("mysql2/promise").RowDataPacket[])>(
         "SELECT id FROM users WHERE id = ? AND is_active = TRUE FOR UPDATE",
@@ -364,7 +372,7 @@ export async function runMysqlRpc(name: string, args: Record<string, unknown>) {
           "INSERT INTO attendance_logs (id, user_id, verification_method, override_by) VALUES (UUID(), ?, ?, ?)",
           [targetUserId, verification, overrideBy],
         );
-          await appendAudit(connection, overrideBy ?? targetUserId, verification === "PIN_OVERRIDE" ? "ADMIN" : "SYSTEM", verification === "PIN_OVERRIDE" ? "STAFF_CLOCK_OVERRIDE" : "STAFF_CLOCK_IN", "ATTENDANCE", targetUserId, "Staff attendance", null, { verification_method: verification });
+          await appendAudit(connection, overrideBy ?? targetUserId, auditRole, verification === "PIN_OVERRIDE" ? "STAFF_CLOCK_OVERRIDE" : "STAFF_CLOCK_IN", "ATTENDANCE", targetUserId, "Staff attendance", null, { verification_method: verification });
         return { saved: true };
       }
       if (!active[0]) throw new Error("Not clocked in.");
@@ -373,7 +381,7 @@ export async function runMysqlRpc(name: string, args: Record<string, unknown>) {
         "UPDATE attendance_logs SET clock_out = CURRENT_TIMESTAMP(3), break_minutes = ?, total_hours = ?, overtime_min = ?, verification_method = ?, override_by = ? WHERE id = ?",
         [breakMinutes, Math.round((minutes / 60) * 100) / 100, Math.max(0, minutes - 480), verification, overrideBy, active[0]["id"]],
       );
-      await appendAudit(connection, overrideBy ?? targetUserId, verification === "PIN_OVERRIDE" ? "ADMIN" : "SYSTEM", verification === "PIN_OVERRIDE" ? "STAFF_CLOCK_OVERRIDE" : "STAFF_CLOCK_OUT", "ATTENDANCE", targetUserId, "Staff attendance", null, { verification_method: verification, clock_out: new Date().toISOString() });
+      await appendAudit(connection, overrideBy ?? targetUserId, auditRole, verification === "PIN_OVERRIDE" ? "STAFF_CLOCK_OVERRIDE" : "STAFF_CLOCK_OUT", "ATTENDANCE", targetUserId, "Staff attendance", null, { verification_method: verification, clock_out: new Date().toISOString() });
       return { saved: true };
     });
   }
@@ -391,6 +399,9 @@ export async function runMysqlRpc(name: string, args: Record<string, unknown>) {
       >("SELECT name, current_stock FROM ingredients WHERE id = ? FOR UPDATE", [ingredientId]);
       const ingredient = rows[0];
       if (!ingredient) throw new Error("Ingredient not found.");
+      if (Number(ingredient.current_stock) + change < 0) {
+        throw new Error("A stock adjustment cannot reduce inventory below zero.");
+      }
       await connection.execute("UPDATE ingredients SET current_stock = current_stock + ? WHERE id = ?", [change, ingredientId]);
       await connection.execute(
         "INSERT INTO stock_transactions (id, ingredient_id, `change`, reason, user_id) VALUES (UUID(), ?, ?, ?, ?)",
@@ -457,23 +468,44 @@ export async function runMysqlRpc(name: string, args: Record<string, unknown>) {
   if (name === "mark_order_items_ready") {
     const ids = args["_item_ids"];
     const station = String(args["_station"] ?? "");
-    if (!Array.isArray(ids) || ids.length === 0 || !["BARISTA", "KITCHEN"].includes(station)) {
+    const status = String(args["_status"] ?? "READY");
+    if (
+      !Array.isArray(ids) ||
+      ids.length === 0 ||
+      ids.length > 200 ||
+      !["BARISTA", "KITCHEN"].includes(station) ||
+      !["IN_PREP", "READY"].includes(status)
+    ) {
       throw new Error("Select active ticket items.");
     }
-    if (!actor.roles.some((role) => ["OWNER", "ADMIN", "MANAGER", "CASHIER"].includes(role)) &&
-      !actor.roles.includes(station as MysqlRole)) throw new Error("Forbidden");
+    requireRoles(actor.roles, ["OWNER", "ADMIN", "MANAGER", "BARISTA", "KITCHEN"]);
+    if (
+      !actor.roles.some((role) => ["OWNER", "ADMIN", "MANAGER"].includes(role)) &&
+      !actor.roles.includes(station as MysqlRole)
+    ) throw new Error("Forbidden");
     return withTransaction(async (connection) => {
       const placeholders = ids.map(() => "?").join(", ");
+      const allowedStatuses = status === "IN_PREP" ? "'PENDING'" : "'PENDING','IN_PREP'";
       const [result] = await connection.execute(
-        `UPDATE order_items SET item_status = 'READY' WHERE id IN (${placeholders}) AND station = ? AND item_status IN ('PENDING','IN_PREP')`,
-        [...ids.map(String), station],
+        `UPDATE order_items SET item_status = ? WHERE id IN (${placeholders}) AND station = ? AND item_status IN (${allowedStatuses})`,
+        [status, ...ids.map(String), station],
       );
       const affected = "affectedRows" in result ? Number(result.affectedRows) : 0;
       if (affected !== ids.length) throw new Error("One or more prep items are no longer active.");
+      const [orders] = await connection.execute<
+        ({ order_id: string } & RowDataPacket)[]
+      >(`SELECT DISTINCT order_id FROM order_items WHERE id IN (${placeholders})`, ids.map(String));
+      for (const order of orders) {
+        await connection.execute(
+          "UPDATE orders SET status = CASE WHEN EXISTS (SELECT 1 FROM order_items WHERE order_id = ? AND item_status = 'IN_PREP') THEN 'IN_PREP' WHEN NOT EXISTS (SELECT 1 FROM order_items WHERE order_id = ? AND item_status IN ('PENDING','IN_PREP')) THEN 'READY' ELSE 'PENDING' END WHERE id = ? AND status NOT IN ('COMPLETED','CANCELLED')",
+          [order.order_id, order.order_id, order.order_id],
+        );
+      }
       return null;
     });
   }
   if (name === "settle_order") {
+    requireRoles(actor.roles, ["OWNER", "ADMIN", "MANAGER", "CASHIER"]);
     const orderId = String(args["_order_id"] ?? "");
     const method = String(args["_payment_method"] ?? "");
     const cash = Number(args["_cash_received"] ?? 0);
@@ -522,7 +554,7 @@ export async function runMysqlRpc(name: string, args: Record<string, unknown>) {
     });
   }
   if (name === "get_income_analytics") {
-    if (!actor.roles.includes("ADMIN") && !actor.roles.includes("OWNER")) throw new Error("Forbidden");
+    requireRoles(actor.roles, ["OWNER", "ADMIN"]);
     const start = args["_start"];
     const end = args["_end"];
     return queryRows(
@@ -531,13 +563,47 @@ export async function runMysqlRpc(name: string, args: Record<string, unknown>) {
     );
   }
   if (name === "complete_order") {
-    if (!actor.roles.some((role) => ["OWNER", "ADMIN", "MANAGER", "CASHIER"].includes(role))) throw new Error("Forbidden");
+    requireRoles(actor.roles, ["OWNER", "ADMIN"]);
     const id = String(args["_order_id"] ?? "");
-    await execute("UPDATE orders SET status = 'COMPLETED' WHERE id = ? AND status <> 'CANCELLED'", [id]);
+    await withTransaction(async (connection) => {
+      const [orders] = await connection.execute<
+        ({ order_number: number; status: string } & RowDataPacket)[]
+      >("SELECT order_number, status FROM orders WHERE id = ? FOR UPDATE", [id]);
+      const order = orders[0];
+      if (!order || ["COMPLETED", "CANCELLED"].includes(order.status)) {
+        throw new Error("Order cannot be completed.");
+      }
+      await connection.execute("UPDATE orders SET status = 'COMPLETED' WHERE id = ?", [id]);
+      await appendAudit(
+        connection,
+        actor.id,
+        actor.roles[0] ?? "SYSTEM",
+        "ORDER_COMPLETED",
+        "ORDER",
+        id,
+        `Order #${order.order_number}`,
+        { status: order.status },
+        { status: "COMPLETED" },
+      );
+    });
     return null;
   }
+  if (name === "get_live_order_queue") {
+    requireRoles(actor.roles, ["OWNER", "ADMIN", "MANAGER", "CASHIER", "BARISTA", "KITCHEN"]);
+    const stationRoles = actor.roles.filter((role) => role === "BARISTA" || role === "KITCHEN");
+    const stations = actor.roles.some((role) =>
+      ["OWNER", "ADMIN", "MANAGER", "CASHIER"].includes(role),
+    )
+      ? ["BARISTA", "KITCHEN"]
+      : stationRoles;
+    if (stations.length === 0) throw new Error("Forbidden");
+    return queryRows(
+      `SELECT o.id AS order_id, o.order_number, o.created_at, o.order_type, o.table_number, oi.id AS item_id, oi.name AS item_name, oi.quantity, oi.station, oi.item_status FROM orders o JOIN order_items oi ON oi.order_id = o.id WHERE o.status NOT IN ('COMPLETED','CANCELLED') AND oi.item_status IN ('PENDING','IN_PREP') AND oi.station IN (${stations.map(() => "?").join(", ")}) ORDER BY o.created_at, o.order_number, oi.id`,
+      stations,
+    );
+  }
   if (name === "void_order") {
-    if (!actor.roles.some((role) => ["OWNER", "ADMIN", "MANAGER", "CASHIER"].includes(role))) throw new Error("Forbidden");
+    requireRoles(actor.roles, ["OWNER", "ADMIN", "MANAGER", "CASHIER"]);
     const id = String(args["_order_id"] ?? "");
     const reason = String(args["_reason"] ?? "").trim();
     if (!reason) throw new Error("A void reason is required.");

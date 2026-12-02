@@ -68,8 +68,8 @@ function eyeAspectRatio(eye: { x: number; y: number }[]) {
 
 function ClockPage() {
   const { staff } = Route.useRouteContext();
-  const isMgr = hasAny(staff.roles, ["ADMIN", "MANAGER"]);
-  const isAdmin = hasAny(staff.roles, ["ADMIN"]);
+  const isMgr = hasAny(staff.roles, ["OWNER", "ADMIN", "MANAGER"]);
+  const isAdmin = hasAny(staff.roles, ["OWNER", "ADMIN"]);
   const qc = useQueryClient();
   const matchFace = useServerFn(matchStaffFace);
   const saveEnrollment = useServerFn(saveFaceEnrollment);
@@ -116,7 +116,7 @@ function ClockPage() {
       let request = mysql
         .from("attendance_logs")
         .select(
-          "id, user_id, clock_in, clock_out, break_minutes, total_hours, overtime_min, is_late, verification_method, staff_profiles(full_name, hourly_rate)",
+          "id, user_id, clock_in, clock_out, break_minutes, total_hours, overtime_min, is_late, verification_method, staff_profiles(full_name)",
           { count: "exact" },
         )
         .gte("clock_in", bounds.start)

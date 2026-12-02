@@ -5,15 +5,22 @@ import { useState } from "react";
 import { Loader2, Plus } from "lucide-react";
 import { toast } from "sonner";
 import { mysql } from "@/integrations/mysql/client";
-import { createStaff, resetStaffPin } from "@/lib/staff.functions";
+import {
+  createStaff,
+  resetStaffPin,
+  setStaffActive,
+  updateStaffRoles,
+} from "@/lib/staff.functions";
 import { ROLES, type Role, peso } from "@/lib/staff-auth";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { requireRouteRoles } from "@/lib/route-access";
 
 export const Route = createFileRoute("/_authenticated/staff")({
+  beforeLoad: ({ context }) => requireRouteRoles(context.staff.roles, ["OWNER", "ADMIN"]),
   head: () => ({
     meta: [
       { title: "Staff — CantiLounge Hub" },
@@ -29,6 +36,8 @@ function StaffPage() {
   const qc = useQueryClient();
   const create = useServerFn(createStaff);
   const resetPin = useServerFn(resetStaffPin);
+  const updateRoles = useServerFn(updateStaffRoles);
+  const changeActive = useServerFn(setStaffActive);
   const { data } = useQuery({
     queryKey: ["staff"],
     queryFn: async () => {
@@ -42,11 +51,13 @@ function StaffPage() {
   });
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [editing, setEditing] = useState<{ id: string; name: string; roles: Role[] } | null>(null);
   const [f, setF] = useState({
     fullName: "",
     staffCode: "",
     pin: "",
     hourlyRate: "80",
+    isActive: true,
     roles: ["CASHIER"] as Role[],
   });
 
@@ -56,7 +67,14 @@ function StaffPage() {
       await create({ data: { ...f, hourlyRate: Number(f.hourlyRate) } });
       toast.success(`${f.fullName} added`);
       setOpen(false);
-      setF({ fullName: "", staffCode: "", pin: "", hourlyRate: "80", roles: ["CASHIER"] });
+      setF({
+        fullName: "",
+        staffCode: "",
+        pin: "",
+        hourlyRate: "80",
+        isActive: true,
+        roles: ["CASHIER"],
+      });
       qc.invalidateQueries({ queryKey: ["staff"] });
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Failed");
@@ -66,9 +84,28 @@ function StaffPage() {
   };
 
   const setActive = async (id: string, v: boolean) => {
-    const { error } = await mysql.from("staff_profiles").update({ is_active: v }).eq("id", id);
-    if (error) toast.error(error.message);
-    else qc.invalidateQueries({ queryKey: ["staff"] });
+    try {
+      await changeActive({ data: { userId: id, isActive: v } });
+      toast.success(v ? "Staff account activated" : "Staff account deactivated");
+      await qc.invalidateQueries({ queryKey: ["staff"] });
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Could not update staff account");
+    }
+  };
+
+  const saveRoles = async () => {
+    if (!editing) return;
+    setBusy(true);
+    try {
+      await updateRoles({ data: { userId: editing.id, roles: editing.roles } });
+      toast.success(`${editing.name}'s roles updated`);
+      setEditing(null);
+      await qc.invalidateQueries({ queryKey: ["staff"] });
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Could not update staff roles");
+    } finally {
+      setBusy(false);
+    }
   };
 
   const doReset = async (id: string, name: string) => {
@@ -85,7 +122,7 @@ function StaffPage() {
   return (
     <div className="p-6">
       <div className="mb-6 flex items-center justify-between">
-        <h1 className="text-3xl">Staff</h1>
+        <h1 className="text-3xl">Staff &amp; Roles Management</h1>
         <Button onClick={() => setOpen(true)}>
           <Plus />
           Add staff
@@ -109,7 +146,11 @@ function StaffPage() {
                   </div>
                 </div>
               </div>
-              <Switch checked={s.is_active} onCheckedChange={(v) => setActive(s.id, v)} />
+              <Switch
+                checked={Boolean(s.is_active)}
+                aria-label={`${s.is_active ? "Deactivate" : "Activate"} ${s.full_name}`}
+                onCheckedChange={(v) => setActive(s.id, v)}
+              />
             </div>
             <div className="mt-4 flex flex-wrap gap-1.5">
               {(s.user_roles ?? []).map((r) => (
@@ -121,14 +162,24 @@ function StaffPage() {
                 </span>
               ))}
             </div>
-            <Button
-              size="sm"
-              variant="ghost"
-              className="mt-3"
-              onClick={() => doReset(s.id, s.full_name)}
-            >
-              Reset PIN
-            </Button>
+            <div className="mt-3 flex flex-wrap gap-2">
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={() =>
+                  setEditing({
+                    id: s.id,
+                    name: s.full_name,
+                    roles: (s.user_roles ?? []).map((role) => role.role as Role),
+                  })
+                }
+              >
+                Edit roles
+              </Button>
+              <Button size="sm" variant="ghost" onClick={() => doReset(s.id, s.full_name)}>
+                Reset PIN
+              </Button>
+            </div>
           </div>
         ))}
       </div>
@@ -194,6 +245,13 @@ function StaffPage() {
                 })}
               </div>
             </div>
+            <label className="flex items-center justify-between rounded-lg border p-3 text-sm">
+              Active account
+              <Switch
+                checked={f.isActive}
+                onCheckedChange={(isActive) => setF({ ...f, isActive })}
+              />
+            </label>
             <Button
               className="w-full"
               disabled={busy || !f.fullName || !f.staffCode || f.pin.length < 4 || !f.roles.length}
@@ -202,6 +260,47 @@ function StaffPage() {
               {busy && <Loader2 className="animate-spin" />}Create account
             </Button>
           </div>
+        </DialogContent>
+      </Dialog>
+      <Dialog open={Boolean(editing)} onOpenChange={(isOpen) => !isOpen && setEditing(null)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Edit roles for {editing?.name}</DialogTitle>
+          </DialogHeader>
+          <div className="flex flex-wrap gap-2">
+            {ROLES.map((role) => {
+              const selected = editing?.roles.includes(role) ?? false;
+              return (
+                <button
+                  key={role}
+                  type="button"
+                  aria-pressed={selected}
+                  onClick={() =>
+                    setEditing((current) =>
+                      current
+                        ? {
+                            ...current,
+                            roles: selected
+                              ? current.roles.filter((item) => item !== role)
+                              : [...current.roles, role],
+                          }
+                        : current,
+                    )
+                  }
+                  className={`rounded-lg border px-3 py-1.5 text-xs font-semibold ${selected ? "border-primary bg-primary text-primary-foreground" : ""}`}
+                >
+                  {role}
+                </button>
+              );
+            })}
+          </div>
+          <Button
+            disabled={busy || !editing?.roles.length}
+            onClick={() => void saveRoles()}
+            className="w-full"
+          >
+            {busy && <Loader2 className="animate-spin" />}Save roles
+          </Button>
         </DialogContent>
       </Dialog>
     </div>

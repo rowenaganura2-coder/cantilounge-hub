@@ -630,9 +630,25 @@ export type Database = {
       mark_order_items_ready: {
         Args: {
           _item_ids: string[];
+          _status?: "IN_PREP" | "READY";
           _station: Database["public"]["Enums"]["station"];
         };
         Returns: undefined;
+      };
+      get_live_order_queue: {
+        Args: Record<string, never>;
+        Returns: {
+          created_at: string;
+          item_id: string;
+          item_name: string;
+          item_status: "PENDING" | "IN_PREP" | "READY" | "COMPLETED" | "CANCELLED";
+          order_id: string;
+          order_number: number;
+          order_type: "DINE_IN" | "TAKEOUT" | "ADVANCE";
+          quantity: number;
+          station: "BARISTA" | "KITCHEN";
+          table_number: string | null;
+        }[];
       };
       modify_order: {
         Args: { _items: Json; _order_id: string };
@@ -788,7 +804,7 @@ export type CompositeTypes<
 export const Constants = {
   public: {
     Enums: {
-      app_role: ["ADMIN", "MANAGER", "CASHIER", "BARISTA", "KITCHEN"],
+      app_role: ["OWNER", "ADMIN", "MANAGER", "CASHIER", "BARISTA", "KITCHEN"],
       order_status: ["PENDING", "IN_PREP", "READY", "COMPLETED", "CANCELLED"],
       order_type: ["DINE_IN", "TAKEOUT", "ADVANCE"],
       station: ["BARISTA", "KITCHEN"],

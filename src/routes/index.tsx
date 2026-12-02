@@ -249,7 +249,7 @@ function OwnerSetup({ onDone }: { onDone: () => void }) {
     <section className="mx-auto mt-12 w-full max-w-md rounded-2xl border bg-card p-6">
       <h2 className="text-2xl">Set up the owner account</h2>
       <p className="mt-1 text-sm text-muted-foreground">
-        No staff exist yet. Create the first admin to get started.
+        No staff exist yet. Create the owner account to get started.
       </p>
       <form
         className="mt-6 space-y-4"

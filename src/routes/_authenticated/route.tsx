@@ -40,17 +40,22 @@ const NAV: {
   icon: typeof Coffee;
   roles: Role[];
 }[] = [
-  { to: "/pos", label: "POS", icon: ShoppingBag, roles: ["ADMIN", "MANAGER", "CASHIER"] },
-  { to: "/orders", label: "Orders", icon: ReceiptText, roles: ["ADMIN", "MANAGER", "CASHIER"] },
-  { to: "/analytics", label: "Income", icon: ChartNoAxesCombined, roles: ["ADMIN"] },
-  { to: "/audit-logs", label: "Audit", icon: ClipboardList, roles: ["ADMIN"] },
-  { to: "/inventory", label: "Stock", icon: Package, roles: ["ADMIN", "MANAGER"] },
-  { to: "/staff", label: "Staff", icon: Users, roles: ["ADMIN", "MANAGER"] },
+  { to: "/pos", label: "POS", icon: ShoppingBag, roles: ["OWNER", "ADMIN", "MANAGER", "CASHIER"] },
+  {
+    to: "/orders",
+    label: "Orders",
+    icon: ReceiptText,
+    roles: ["OWNER", "ADMIN", "MANAGER", "CASHIER", "BARISTA", "KITCHEN"],
+  },
+  { to: "/analytics", label: "Income", icon: ChartNoAxesCombined, roles: ["OWNER", "ADMIN"] },
+  { to: "/audit-logs", label: "Audit", icon: ClipboardList, roles: ["OWNER", "ADMIN"] },
+  { to: "/inventory", label: "Stock", icon: Package, roles: ["OWNER", "ADMIN", "MANAGER"] },
+  { to: "/staff", label: "Staff & Roles", icon: Users, roles: ["OWNER", "ADMIN"] },
   {
     to: "/clock",
     label: "Clock",
     icon: Clock,
-    roles: ["ADMIN", "MANAGER", "CASHIER", "BARISTA", "KITCHEN"],
+    roles: ["OWNER", "ADMIN", "MANAGER", "CASHIER", "BARISTA", "KITCHEN"],
   },
 ];
 
