@@ -110,7 +110,7 @@ function LoginPage() {
                   </div>
                 </div>
                 <p className="mb-6 max-w-xl text-sm text-[#C8B6A6]">
-                  Select your profile, then enter your PIN to clock in.
+                  Tap your profile to continue, then enter your PIN to sign in.
                 </p>
                 <div className="grid grid-cols-2 gap-4 sm:grid-cols-3">
                   {staff.data?.map((s) => (
@@ -124,7 +124,7 @@ function LoginPage() {
                           {s.full_name.charAt(0)}
                         </div>
                         <span className="rounded-full border border-[#D4A373]/25 bg-[#D4A373]/10 px-2 py-0.5 text-[9px] uppercase tracking-[0.2em] text-[#E9B988]">
-                          On
+                          Sign in
                         </span>
                       </div>
                       <div className="font-semibold text-[#FAF0E6]">{s.full_name}</div>
@@ -176,7 +176,7 @@ function LoginPage() {
                     onClick={() => submit(pin)}
                     className="h-16 rounded-2xl bg-[#D4A373] font-semibold text-[#1E1512] shadow-[0_8px_20px_rgba(212,163,115,0.28)] transition hover:bg-[#E0AF7E] disabled:cursor-not-allowed disabled:opacity-40"
                   >
-                    {busy ? <Loader2 className="mx-auto animate-spin" /> : "Go"}
+                    {busy ? <Loader2 className="mx-auto animate-spin" /> : "Sign in"}
                   </button>
                 </div>
               </section>
