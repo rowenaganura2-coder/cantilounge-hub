@@ -17,8 +17,26 @@ import { peso } from "@/lib/staff-auth";
 import { requireRouteRoles } from "@/lib/route-access";
 
 type Interval = "week" | "month";
-type DailyIncome = { day: string; revenue: number; order_count: number };
+type DailyIncome = {
+  day: string | Date | null;
+  revenue: number | string | null;
+  order_count: number | string | null;
+};
 type IncomePoint = { key: string; label: string; income: number };
+
+function getErrorMessage(error: unknown) {
+  if (error instanceof Error) return error.message;
+  if (typeof error === "object" && error !== null && "message" in error) {
+    const message = error.message;
+    if (typeof message === "string") return message;
+  }
+  return String(error);
+}
+
+function finiteNumber(value: unknown) {
+  const number = Number(value ?? 0);
+  return Number.isFinite(number) ? number : 0;
+}
 
 export const Route = createFileRoute("/_authenticated/analytics")({
   beforeLoad: ({ context }) => {
@@ -86,17 +104,34 @@ function IncomeAnalyticsPage() {
   const { data, isLoading, isError, error } = useQuery({
     queryKey: ["income-analytics", interval, range.start, range.end],
     queryFn: async () => {
-      const { data, error } = await mysql.rpc("get_income_analytics", {
-        _start: range.start,
-        _end: range.end,
-      });
-      if (error) throw error;
-      return data as DailyIncome[];
+      try {
+        const { data, error } = await mysql.rpc("get_income_analytics", {
+          _start: range.start,
+          _end: range.end,
+        });
+        if (error) throw new Error(error.message);
+        if (!Array.isArray(data)) return [];
+        return data.map((row): DailyIncome => ({
+          day: row?.day ?? null,
+          revenue: finiteNumber(row?.revenue),
+          order_count: finiteNumber(row?.order_count),
+        }));
+      } catch (error) {
+        console.error("[Income Analytics] Failed to load income data.", error);
+        throw new Error(getErrorMessage(error));
+      }
     },
   });
 
   const chartData = useMemo(() => {
-    const daily = new Map((data ?? []).map((row) => [row.day, Number(row.revenue)]));
+    const daily = new Map<string, number>();
+    for (const row of data ?? []) {
+      if (!row?.day) continue;
+      const parsed = row.day instanceof Date ? row.day : new Date(row.day);
+      if (Number.isNaN(parsed.getTime())) continue;
+      const key = dateKey(parsed);
+      daily.set(key, (daily.get(key) ?? 0) + finiteNumber(row.revenue));
+    }
     const today = manilaDateParts();
     const currentPeriodStart =
       interval === "week"
@@ -189,8 +224,7 @@ function IncomeAnalyticsPage() {
             role="alert"
             className="mb-5 rounded-xl border border-rose-500/30 bg-rose-950/30 p-4 text-sm text-rose-200"
           >
-            Unable to load income analytics:{" "}
-            {error instanceof Error ? error.message : "Unknown error"}
+            Unable to load income analytics: {getErrorMessage(error)}
           </div>
         )}
 

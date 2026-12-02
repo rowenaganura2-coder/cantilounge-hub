@@ -558,7 +558,7 @@ export async function runMysqlRpc(name: string, args: Record<string, unknown>) {
     const start = args["_start"];
     const end = args["_end"];
     return queryRows(
-      "SELECT DATE(settled_at) AS day, COUNT(*) AS order_count, SUM(total_amount) AS revenue FROM orders WHERE settled_at >= ? AND settled_at < ? AND status = 'COMPLETED' GROUP BY DATE(settled_at) ORDER BY day",
+      "SELECT DATE_FORMAT(settled_at, '%Y-%m-%d') AS day, COALESCE(COUNT(*), 0) AS order_count, COALESCE(SUM(total_amount), 0) AS revenue FROM orders WHERE settled_at >= ? AND settled_at < ? AND status = 'COMPLETED' GROUP BY DATE_FORMAT(settled_at, '%Y-%m-%d') ORDER BY day",
       [sqlValue(start), sqlValue(end)],
     );
   }

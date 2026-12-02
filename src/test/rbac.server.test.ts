@@ -11,6 +11,14 @@ vi.mock("../integrations/mysql/auth.server", () => ({
   }),
 }));
 
+vi.mock("../integrations/mysql/db.server", () => ({
+  execute: vi.fn(),
+  identifier: (value: string) => `\`${value}\``,
+  queryRows: vi.fn(async () => []),
+  sqlValue: (value: unknown) => value,
+  withTransaction: vi.fn(),
+}));
+
 import { runMysqlRpc } from "@/integrations/mysql/rpc.server";
 import { assertPermission, type PermissionActor } from "@/integrations/mysql/query.server";
 import type { MysqlRole } from "@/integrations/mysql/auth.functions";
@@ -88,4 +96,17 @@ describe("MySQL RPC role enforcement", () => {
     sessionState.roles = [role];
     await expect(runMysqlRpc(operation, args)).rejects.toThrow("Forbidden");
   });
+
+  it.each(["OWNER", "ADMIN"] as const)(
+    "%s can read income analytics when there are no completed orders",
+    async (role) => {
+      sessionState.roles = [role];
+      await expect(
+        runMysqlRpc("get_income_analytics", {
+          _start: "2026-01-01T00:00:00.000Z",
+          _end: "2026-01-02T00:00:00.000Z",
+        }),
+      ).resolves.toEqual([]);
+    },
+  );
 });
