@@ -264,7 +264,7 @@ function AuditLogsPage() {
               <h2 className="font-display text-xl">Database backup & restore</h2>
               <p className="mt-1 max-w-3xl text-xs leading-relaxed text-[#A98D7D]">
                 Encrypted application-data snapshot. Restore merges rows and does not delete newer
-                records. Supabase Auth credentials and Storage image files are not included.
+                records. Login credentials and external image files are not included.
               </p>
             </div>
             <div className="flex shrink-0 flex-wrap gap-2">

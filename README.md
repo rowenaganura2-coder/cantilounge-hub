@@ -34,13 +34,13 @@ The POS cart's **Checkout** action opens a payment modal where staff choose Cash
 or GCash and confirm payment before submitting. New orders are recorded as paid
 and completed immediately; they do not enter a prep queue. Existing unpaid
 tickets remain visible in **Orders**, where they can be edited or voided.
-Orders show a ticket as paid only after the POS records its payment in Supabase.
+Orders show a ticket as paid only after the POS records its payment in the
+application database.
 
 Menu cards use each menu item's `image_url` when set and fall back to a
 category-toned initials badge. Managers and admins can choose **Edit photos** in
 the POS to upload a JPEG, PNG, WebP, or AVIF image (up to 5 MB), save a public
-image URL, or use an asset path such as `/images/iced-latte.jpg`. Uploads use
-the `menu-photos` Supabase Storage bucket.
+image URL, or use an asset path such as `/images/iced-latte.jpg`.
 
 The **Orders** view shows a date-filtered daily sales report in Asia/Manila time,
 with collected tender totals, discounts, void totals, cashier shift totals, and

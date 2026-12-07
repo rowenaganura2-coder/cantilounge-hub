@@ -558,7 +558,7 @@ function PosPage() {
           void qc.invalidateQueries({ queryKey: ["order-history"] });
           toast.error(
             isMissingRpc(settleError.message, "settle_order")
-              ? `Order #${r.order_number} was created but remains unpaid. Apply the latest Supabase checkout migration.`
+              ? `Order #${r.order_number} was created but remains unpaid. Please retry payment setup.`
               : `Order #${r.order_number} was created but payment was not recorded: ${settleError.message}`,
           );
           return;
@@ -583,7 +583,7 @@ function PosPage() {
         savedOrder.payment_method !== paymentMethod
       ) {
         toast.error(
-          `Order #${r.order_number} was created but is still unpaid. Apply the latest Supabase checkout migration.`,
+          `Order #${r.order_number} was created but is still unpaid. Please retry payment setup.`,
         );
         return;
       }
@@ -770,7 +770,7 @@ function PosPage() {
   return (
     <div className="relative h-[calc(100dvh-3rem)] min-h-0 overflow-hidden bg-[url('/cafee.avif')] bg-cover bg-center bg-no-repeat text-[#FAF0E6] sm:h-dvh">
       <div className="absolute inset-0 bg-[#160E0B]/85 backdrop-blur-[2px]" />
-      <div className="relative z-10 mx-auto grid h-full min-h-0 max-w-[1600px] grid-cols-1 gap-6 overflow-y-auto p-4 sm:p-5 lg:grid-cols-[minmax(0,1fr)_380px] lg:overflow-hidden lg:p-6">
+      <div className="relative z-10 mx-auto grid h-full min-h-0 max-w-[1600px] grid-cols-1 content-start gap-6 overflow-y-auto p-4 sm:p-5 lg:grid-cols-[minmax(0,1fr)_380px] lg:content-stretch lg:overflow-hidden lg:p-6">
         <section className="flex min-h-0 flex-col rounded-[32px] border border-[#4A3831] bg-[#1E1512]/80 p-4 shadow-[0_30px_80px_rgba(0,0,0,0.28)] backdrop-blur-md sm:p-5 lg:p-6">
           <header className="mb-5 flex flex-col items-stretch gap-3 border-b border-[#4A3831]/70 pb-4 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
             <div className="flex min-w-0 items-center gap-3">

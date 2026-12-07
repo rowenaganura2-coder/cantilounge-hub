@@ -227,14 +227,18 @@ export function assertPermission(
   if (table === "orders") {
     if (
       readOnly &&
-      actor.roles.some((role) => ["OWNER", "ADMIN", "MANAGER", "CASHIER"].includes(role))
+      actor.roles.some((role) =>
+        ["OWNER", "ADMIN", "MANAGER", "CASHIER", "BARISTA", "KITCHEN"].includes(role),
+      )
     ) return null;
     throw new Error("Order changes must use the authorized order operations.");
   }
   if (table === "order_items") {
     if (
       readOnly &&
-      actor.roles.some((role) => ["OWNER", "ADMIN", "MANAGER", "CASHIER"].includes(role))
+      actor.roles.some((role) =>
+        ["OWNER", "ADMIN", "MANAGER", "CASHIER", "BARISTA", "KITCHEN"].includes(role),
+      )
     ) return null;
     throw new Error("Order item changes must use the authorized order operations.");
   }

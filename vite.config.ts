@@ -5,17 +5,6 @@
 //     React/TanStack dedupe, error logger plugins, and sandbox detection (port/host/strictPort).
 // You can pass additional config via defineConfig({ vite: { ... }, etc... }) if needed.
 import { defineConfig } from "@lovable.dev/vite-tanstack-config";
-import { loadEnv } from "vite";
-
-const privateClientKey = "VITE_SUPABASE_SERVICE_ROLE_KEY";
-const hasPrivateClientKey =
-  Boolean(process.env[privateClientKey]) ||
-  ["development", "production"].some((mode) =>
-    Boolean(loadEnv(mode, process.cwd(), "")[privateClientKey]),
-  );
-if (hasPrivateClientKey) {
-  throw new Error(`${privateClientKey} must not be set; use SUPABASE_SERVICE_ROLE_KEY instead.`);
-}
 
 export default defineConfig({
   nitro: {

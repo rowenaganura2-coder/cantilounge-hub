@@ -5,7 +5,7 @@ import { Component, useMemo, useState, type ReactNode } from "react";
 import { ReceiptText } from "lucide-react";
 import { mysql } from "@/integrations/mysql/client";
 import type { Database } from "@/integrations/mysql/types";
-import { peso } from "@/lib/staff-auth";
+import { peso, type Role } from "@/lib/staff-auth";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import {
@@ -133,9 +133,189 @@ class OrdersErrorBoundary extends Component<{ children: ReactNode }, { hasError:
 function OrdersRoute() {
   const { staff } = Route.useRouteContext();
   if (!staff.roles.some((role) => role === "OWNER" || role === "ADMIN")) {
-    return <LiveOrderQueue roles={staff.roles} />;
+    return <StaffOrdersWorkspace roles={staff.roles} />;
   }
   return <AdminOrdersWorkspace />;
+}
+
+function StaffOrdersWorkspace({ roles }: { roles: Role[] }) {
+  const [view, setView] = useState<"queue" | "history">("queue");
+
+  return (
+    <div className="min-h-screen bg-[radial-gradient(circle_at_top,_rgba(212,163,115,0.13),_transparent_36%),#1A120F] p-4 text-[#FAF0E6] sm:p-6 lg:p-8">
+      <div className="mx-auto max-w-5xl">
+        <div className="mb-6 flex flex-wrap gap-2" aria-label="Orders view">
+          <Button
+            type="button"
+            aria-pressed={view === "queue"}
+            onClick={() => setView("queue")}
+            className={
+              view === "queue"
+                ? "bg-[#B85D19] text-white hover:bg-[#A34F15]"
+                : "border border-[#4A3831] bg-[#1C120E] text-[#C8B6A6] hover:bg-[#2A1C16]"
+            }
+          >
+            Live queue
+          </Button>
+          <Button
+            type="button"
+            aria-pressed={view === "history"}
+            onClick={() => setView("history")}
+            className={
+              view === "history"
+                ? "bg-[#B85D19] text-white hover:bg-[#A34F15]"
+                : "border border-[#4A3831] bg-[#1C120E] text-[#C8B6A6] hover:bg-[#2A1C16]"
+            }
+          >
+            Order history
+          </Button>
+        </div>
+        {view === "queue" ? <LiveOrderQueue roles={roles} /> : <StaffOrderHistory />}
+      </div>
+    </div>
+  );
+}
+
+function StaffOrderHistory() {
+  const [selectedDay, setSelectedDay] = useState(() => currentManilaDay());
+  const dayBounds = useMemo(() => manilaDayBounds(selectedDay), [selectedDay]);
+  const {
+    data: orders,
+    isPending,
+    isError,
+  } = useQuery({
+    queryKey: ["staff-order-history", selectedDay],
+    queryFn: async () => {
+      const { data, error } = await mysql
+        .from("orders")
+        .select(
+          "id, order_number, created_at, order_type, status, customer_name, table_number, total_amount, payment_method, settled_at",
+        )
+        .gte("created_at", dayBounds.start)
+        .lt("created_at", dayBounds.end)
+        .order("created_at", { ascending: false });
+      if (error) throw error;
+      return data ?? [];
+    },
+  });
+  const orderIds = useMemo(() => (orders ?? []).map((order) => order.id), [orders]);
+  const {
+    data: items,
+    isPending: itemsPending,
+    isError: itemsError,
+  } = useQuery({
+    queryKey: ["staff-order-history-items", orderIds.join(",")],
+    enabled: orderIds.length > 0,
+    queryFn: async () => {
+      const { data, error } = await mysql
+        .from("order_items")
+        .select("id, order_id, name, quantity, item_status")
+        .in("order_id", orderIds);
+      if (error) throw error;
+      return data ?? [];
+    },
+  });
+  const itemsByOrder = useMemo(() => {
+    const grouped = new Map<string, NonNullable<typeof items>>();
+    for (const item of items ?? []) {
+      const group = grouped.get(item.order_id) ?? [];
+      group.push(item);
+      grouped.set(item.order_id, group);
+    }
+    return grouped;
+  }, [items]);
+
+  return (
+    <section>
+      <header className="mb-5 flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <h1 className="font-display text-4xl text-[#FAF0E6] sm:text-5xl">Order History</h1>
+          <p className="mt-2 text-sm text-[#C8B6A6]">
+            Read-only view of orders for the selected date.
+          </p>
+        </div>
+        <label className="space-y-1 text-xs text-[#C8B6A6]">
+          <span className="block uppercase tracking-[0.14em]">Order date</span>
+          <input
+            type="date"
+            value={selectedDay}
+            onChange={(event) => setSelectedDay(event.target.value || currentManilaDay())}
+            className="h-10 rounded-lg border border-[#4A3831] bg-[#1C120E] px-3 text-sm text-[#FAF0E6] [color-scheme:dark]"
+          />
+        </label>
+      </header>
+      {isError ? (
+        <p role="alert" className="rounded-xl border border-rose-400/25 p-4 text-sm text-rose-200">
+          Could not load order history. Please try again.
+        </p>
+      ) : isPending ? (
+        <p className="text-sm text-[#C8B6A6]">Loading order history…</p>
+      ) : orders?.length ? (
+        <div className="space-y-3">
+          {orders.map((order) => (
+            <article
+              key={order.id}
+              className="rounded-2xl border border-[#3A261D] bg-[#1C120E]/90 p-4 sm:p-5"
+            >
+              <header className="flex flex-wrap items-start justify-between gap-3 border-b border-[#442E24] pb-3">
+                <div>
+                  <h2 className="font-display text-xl text-[#E9B988]">
+                    Order #{order.order_number}
+                  </h2>
+                  <p className="mt-1 text-xs text-[#A98D7D]">
+                    {new Intl.DateTimeFormat("en-PH", {
+                      timeZone: "Asia/Manila",
+                      dateStyle: "medium",
+                      timeStyle: "short",
+                    }).format(new Date(order.created_at))}
+                    {" · "}
+                    {order.order_type.replace("_", " ")}
+                    {order.table_number ? ` · Table ${order.table_number}` : ""}
+                  </p>
+                </div>
+                <div className="text-right">
+                  <p className="font-mono font-semibold text-[#FAF0E6]">
+                    {peso(Number(order.total_amount))}
+                  </p>
+                  <p className="mt-1 text-xs text-[#C8B6A6]">
+                    {order.settled_at ? (order.payment_method ?? "Paid") : "Unpaid"}
+                    {" · "}
+                    {order.status === "CANCELLED" ? "Void" : order.status.replace("_", " ")}
+                  </p>
+                </div>
+              </header>
+              <p className="mt-3 text-sm text-[#C8B6A6]">
+                Customer: {order.customer_name || "Walk-in"}
+              </p>
+              {itemsPending ? (
+                <p className="mt-2 text-xs text-[#A98D7D]">Loading items…</p>
+              ) : itemsError ? (
+                <p role="alert" className="mt-2 text-xs text-rose-200">
+                  Could not load items for this order.
+                </p>
+              ) : (
+                <ul className="mt-2 flex flex-wrap gap-2">
+                  {(itemsByOrder.get(order.id) ?? []).map((item) => (
+                    <li
+                      key={item.id}
+                      className="rounded-full border border-[#442E24] bg-[#120B09]/60 px-3 py-1 text-xs text-[#C8B6A6]"
+                    >
+                      {item.quantity}× {item.name}
+                      {item.item_status === "CANCELLED" ? " · removed" : ""}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </article>
+          ))}
+        </div>
+      ) : (
+        <p className="rounded-2xl border border-[#3A261D] bg-[#1C120E]/90 p-8 text-center text-[#C8B6A6]">
+          No orders found for this date.
+        </p>
+      )}
+    </section>
+  );
 }
 
 function AdminOrdersWorkspace() {

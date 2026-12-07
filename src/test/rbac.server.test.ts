@@ -76,6 +76,16 @@ describe("MySQL RPC role enforcement", () => {
         assertPermission("recipe_ingredients", "upsert", actorFor(["MANAGER"]), {}),
       ).toThrow("Forbidden");
     });
+
+    it("allows every staff role to read order history without granting order mutations", () => {
+      for (const role of ["OWNER", "ADMIN", "MANAGER", "CASHIER", "BARISTA", "KITCHEN"] as const) {
+        for (const table of ["orders", "order_items"]) {
+          expect(() => assertPermission(table, "select", actor([role]), {})).not.toThrow();
+          expect(() => assertPermission(table, "update", actor([role]), {})).toThrow();
+        }
+      }
+      expect(() => assertPermission("orders", "select", actor([]), {})).toThrow("Order changes");
+    });
   });
 
   it.each([
