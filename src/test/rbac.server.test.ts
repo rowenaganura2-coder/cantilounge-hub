@@ -20,7 +20,13 @@ vi.mock("../integrations/mysql/db.server", () => ({
 }));
 
 import { runMysqlRpc } from "@/integrations/mysql/rpc.server";
-import { assertPermission, type PermissionActor } from "@/integrations/mysql/query.server";
+import { queryRows } from "@/integrations/mysql/db.server";
+import {
+  assertPermission,
+  assertRelationPermissions,
+  executeMysqlQueryServer,
+  type PermissionActor,
+} from "@/integrations/mysql/query.server";
 import type { MysqlRole } from "@/integrations/mysql/auth.functions";
 
 describe("MySQL RPC role enforcement", () => {
@@ -40,6 +46,36 @@ describe("MySQL RPC role enforcement", () => {
       ).not.toThrow();
       expect(() =>
         assertPermission("menu_items", "update", actor(["MANAGER"]), { base_price: 999 }),
+      ).toThrow("Forbidden");
+    });
+
+    it("allows staff to view menus and recipes without exposing management actions", () => {
+      for (const role of ["OWNER", "ADMIN", "MANAGER", "CASHIER", "BARISTA", "KITCHEN"] as const) {
+        for (const table of ["menu_items", "categories", "recipe_ingredients"]) {
+          expect(() => assertPermission(table, "select", actor([role]), {})).not.toThrow();
+        }
+      }
+      for (const role of ["CASHIER", "BARISTA", "KITCHEN"] as const) {
+        expect(() =>
+          assertPermission("menu_items", "update", actor([role]), { is_available: false }),
+        ).toThrow("Forbidden");
+        expect(() =>
+          assertPermission("recipe_ingredients", "upsert", actor([role]), {}),
+        ).toThrow("Forbidden");
+      }
+      expect(() =>
+        assertRelationPermissions(
+          "recipe_ingredients",
+          [{ relation: "ingredients", fields: ["name", "unit"], nested: [] }],
+          actor(["BARISTA"]),
+        ),
+      ).not.toThrow();
+      expect(() =>
+        assertRelationPermissions(
+          "recipe_ingredients",
+          [{ relation: "ingredients", fields: ["cost_per_unit"], nested: [] }],
+          actor(["BARISTA"]),
+        ),
       ).toThrow("Forbidden");
     });
 
@@ -85,6 +121,31 @@ describe("MySQL RPC role enforcement", () => {
         }
       }
       expect(() => assertPermission("orders", "select", actor([]), {})).toThrow("Order changes");
+    });
+
+    it("keeps completed orders visible to cashiers and managers for payment verification and history", async () => {
+      const queryRowsMock = vi.mocked(queryRows);
+      queryRowsMock.mockClear();
+      for (const role of ["CASHIER", "MANAGER"] as const) {
+        sessionState.roles = [role];
+        for (const table of ["orders", "order_items"] as const) {
+          const callIndex = queryRowsMock.mock.calls.length;
+          await executeMysqlQueryServer({
+            table,
+            operation: "select",
+            filters: [],
+            order: [],
+            offset: 0,
+            limit: 50,
+            selection: table === "orders" ? "id, status" : "id, order_id",
+            count: false,
+            head: false,
+          });
+          const statement = queryRowsMock.mock.calls[callIndex]?.[0];
+          expect(statement).not.toContain("status NOT IN");
+          expect(statement).not.toContain("active_order");
+        }
+      }
     });
   });
 

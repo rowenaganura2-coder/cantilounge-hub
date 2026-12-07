@@ -49,7 +49,12 @@ const NAV: {
   },
   { to: "/analytics", label: "Income", icon: ChartNoAxesCombined, roles: ["OWNER", "ADMIN"] },
   { to: "/audit-logs", label: "Audit", icon: ClipboardList, roles: ["OWNER", "ADMIN"] },
-  { to: "/inventory", label: "Stock", icon: Package, roles: ["OWNER", "ADMIN", "MANAGER"] },
+  {
+    to: "/inventory",
+    label: "Stock",
+    icon: Package,
+    roles: ["OWNER", "ADMIN", "MANAGER", "CASHIER", "BARISTA", "KITCHEN"],
+  },
   { to: "/staff", label: "Staff & Roles", icon: Users, roles: ["OWNER", "ADMIN"] },
   {
     to: "/clock",
@@ -58,6 +63,19 @@ const NAV: {
     roles: ["OWNER", "ADMIN", "MANAGER", "CASHIER", "BARISTA", "KITCHEN"],
   },
 ];
+
+function navigationLabel(
+  item: (typeof NAV)[number],
+  roles: Role[],
+) {
+  if (
+    item.to === "/inventory" &&
+    !roles.some((role) => role === "OWNER" || role === "ADMIN" || role === "MANAGER")
+  ) {
+    return "Menu";
+  }
+  return item.label;
+}
 
 function Shell() {
   const { staff } = Route.useRouteContext();
@@ -117,7 +135,7 @@ function Shell() {
                 }}
               >
                 <item.icon className="size-5 shrink-0" />
-                {item.label}
+                {navigationLabel(item, staff.roles)}
               </Link>
             ))}
           </nav>
@@ -163,7 +181,7 @@ function Shell() {
             activeProps={{ className: "bg-sidebar-accent text-sidebar-primary" }}
           >
             <n.icon className="size-5" />
-            <span className="leading-tight">{n.label}</span>
+            <span className="leading-tight">{navigationLabel(n, staff.roles)}</span>
           </Link>
         ))}
         <div className="mt-auto flex flex-col items-center gap-3">

@@ -199,7 +199,13 @@ export function assertPermission(
     return null;
   }
   if (table === "recipe_ingredients") {
-    if (admin || (manager && readOnly)) return null;
+    if (
+      readOnly &&
+      actor.roles.some((role) =>
+        ["OWNER", "ADMIN", "MANAGER", "CASHIER", "BARISTA", "KITCHEN"].includes(role),
+      )
+    ) return null;
+    if (admin) return null;
     throw new Error("Forbidden");
   }
   if (table === "stock_transactions") {
@@ -207,19 +213,23 @@ export function assertPermission(
     return null;
   }
   if (table === "menu_items") {
-    const hasPosAccess = actor.roles.some((role) =>
-      ["OWNER", "ADMIN", "MANAGER", "CASHIER"].includes(role),
+    const hasMenuAccess = actor.roles.some((role) =>
+      ["OWNER", "ADMIN", "MANAGER", "CASHIER", "BARISTA", "KITCHEN"].includes(role),
     );
-    if (readOnly && hasPosAccess) return null;
+    if (readOnly && hasMenuAccess) return null;
     if (admin) return null;
-    if (!admin && operation === "update" && Object.keys(record).every((key) => key === "is_available")) {
+    if (
+      actor.roles.includes("MANAGER") &&
+      operation === "update" &&
+      Object.keys(record).every((key) => key === "is_available")
+    ) {
       return null;
     }
     throw new Error("Forbidden");
   }
   if (table === "categories") {
     if (readOnly && actor.roles.some((role) =>
-      ["OWNER", "ADMIN", "MANAGER", "CASHIER"].includes(role),
+      ["OWNER", "ADMIN", "MANAGER", "CASHIER", "BARISTA", "KITCHEN"].includes(role),
     )) return null;
     if (admin) return null;
     throw new Error("Forbidden");
@@ -287,6 +297,24 @@ function parseSelection(selection: string, table: string) {
   const result = selected.includes("*") || selected.length === 0 ? columns[table]! : selected;
   result.forEach((column) => assertColumn(table, column));
   return { selected: result, nested };
+}
+
+export function assertRelationPermissions(
+  table: string,
+  nested: SelectionRelation[],
+  actor: PermissionActor,
+) {
+  for (const relation of nested) {
+    if (table === "recipe_ingredients" && relation.relation === "ingredients" && !isManager(actor)) {
+      const allowedFields = actor.roles.includes("CASHIER")
+        ? ["name", "unit", "current_stock", "is_available"]
+        : ["name", "unit"];
+      if (relation.fields.some((field) => !allowedFields.includes(field))) {
+        throw new Error("Forbidden");
+      }
+    }
+    assertRelationPermissions(relation.relation, relation.nested, actor);
+  }
 }
 
 async function attachRelations(
@@ -364,6 +392,7 @@ async function runQuery(input: MysqlQueryInput) {
   scopedFilters.forEach((filter) => assertColumn(table, filter.column));
   if (operation === "select") {
     const { selected, nested } = parseSelection(selection, table);
+    assertRelationPermissions(table, nested, actor);
     if (!isAdmin(actor) && table === "staff_profiles" && selected.includes("hourly_rate")) {
       throw new Error("Forbidden");
     }
@@ -380,20 +409,6 @@ async function runQuery(input: MysqlQueryInput) {
       throw new Error("Forbidden");
     }
     const where = whereClause(table, scopedFilters);
-    const activeOrderScope =
-      !isAdmin(actor) && isManager(actor)
-        ? table === "orders"
-          ? " AND status NOT IN ('COMPLETED', 'CANCELLED')"
-          : table === "order_items"
-            ? " AND EXISTS (SELECT 1 FROM orders active_order WHERE active_order.id = order_items.order_id AND active_order.status NOT IN ('COMPLETED', 'CANCELLED'))"
-            : ""
-        : !isAdmin(actor) && actor.roles.includes("CASHIER")
-          ? table === "orders"
-            ? " AND status NOT IN ('COMPLETED', 'CANCELLED')"
-            : table === "order_items"
-              ? " AND EXISTS (SELECT 1 FROM orders active_order WHERE active_order.id = order_items.order_id AND active_order.status NOT IN ('COMPLETED', 'CANCELLED'))"
-              : ""
-          : "";
     const sort = order.map(({ column, ascending }) => {
       assertColumn(table, column);
       return `${identifier(column)} ${ascending ? "ASC" : "DESC"}`;
@@ -404,12 +419,12 @@ async function runQuery(input: MysqlQueryInput) {
       head
         ? Promise.resolve([])
         : queryRows<Record<string, unknown> & import("mysql2/promise").RowDataPacket>(
-            `SELECT ${fields} FROM ${from}${where.sql}${activeOrderScope}${sort.length ? ` ORDER BY ${sort.join(", ")}` : ""} LIMIT ${limit} OFFSET ${offset}`,
+            `SELECT ${fields} FROM ${from}${where.sql}${sort.length ? ` ORDER BY ${sort.join(", ")}` : ""} LIMIT ${limit} OFFSET ${offset}`,
             where.values,
           ),
       count
         ? queryRows<{ total: number } & import("mysql2/promise").RowDataPacket>(
-            `SELECT COUNT(*) AS total FROM ${from}${where.sql}${activeOrderScope}`,
+            `SELECT COUNT(*) AS total FROM ${from}${where.sql}`,
             where.values,
           )
         : Promise.resolve([]),

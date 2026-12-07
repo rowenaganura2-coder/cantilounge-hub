@@ -142,9 +142,9 @@ function StaffOrdersWorkspace({ roles }: { roles: Role[] }) {
   const [view, setView] = useState<"queue" | "history">("queue");
 
   return (
-    <div className="min-h-screen bg-[radial-gradient(circle_at_top,_rgba(212,163,115,0.13),_transparent_36%),#1A120F] p-4 text-[#FAF0E6] sm:p-6 lg:p-8">
-      <div className="mx-auto max-w-5xl">
-        <div className="mb-6 flex flex-wrap gap-2" aria-label="Orders view">
+    <div className="min-h-screen bg-[radial-gradient(circle_at_top,_rgba(212,163,115,0.13),_transparent_36%),#1A120F] text-[#FAF0E6]">
+      <div className="mx-auto max-w-5xl px-4 pt-4 sm:px-6 sm:pt-6 lg:px-8 lg:pt-8">
+        <div className="mb-6 flex flex-wrap gap-2" role="group" aria-label="Orders view">
           <Button
             type="button"
             aria-pressed={view === "queue"}
@@ -170,8 +170,14 @@ function StaffOrdersWorkspace({ roles }: { roles: Role[] }) {
             Order history
           </Button>
         </div>
-        {view === "queue" ? <LiveOrderQueue roles={roles} /> : <StaffOrderHistory />}
       </div>
+      {view === "queue" ? (
+        <LiveOrderQueue roles={roles} />
+      ) : (
+        <div className="mx-auto max-w-5xl px-4 pb-4 sm:px-6 sm:pb-6 lg:px-8 lg:pb-8">
+          <StaffOrderHistory />
+        </div>
+      )}
     </div>
   );
 }

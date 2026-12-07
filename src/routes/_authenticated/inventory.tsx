@@ -31,7 +31,14 @@ function getErrorMessage(error: unknown) {
 
 export const Route = createFileRoute("/_authenticated/inventory")({
   beforeLoad: ({ context }) =>
-    requireRouteRoles(context.staff.roles, ["OWNER", "ADMIN", "MANAGER"]),
+    requireRouteRoles(context.staff.roles, [
+      "OWNER",
+      "ADMIN",
+      "MANAGER",
+      "CASHIER",
+      "BARISTA",
+      "KITCHEN",
+    ]),
   head: () => ({
     meta: [
       { title: "Inventory & Recipes — CantiLounge Hub" },
@@ -49,6 +56,8 @@ export const Route = createFileRoute("/_authenticated/inventory")({
 function InventoryPage() {
   const { staff } = Route.useRouteContext();
   const isAdmin = staff.roles.some((role) => role === "OWNER" || role === "ADMIN");
+  const canViewStock = isAdmin || staff.roles.includes("MANAGER");
+  const canManageAvailability = isAdmin || staff.roles.includes("MANAGER");
   const online = useSync((state) => state.online);
   const qc = useQueryClient();
   const [menuManagerOpen, setMenuManagerOpen] = useState(false);
@@ -90,33 +99,39 @@ function InventoryPage() {
   return (
     <div className="min-w-0 p-3 sm:p-6">
       <h1 className="mb-4 text-2xl sm:mb-6 sm:text-3xl">Inventory & Recipes</h1>
-      <Tabs defaultValue="stock">
+      <Tabs defaultValue={canViewStock ? "stock" : "menu"}>
         <TabsList
-          className={`grid h-auto w-full rounded-xl border border-white/10 bg-white/[0.03] p-1 ${isAdmin ? "grid-cols-2" : "grid-cols-1"}`}
+          className={`grid h-auto w-full rounded-xl border border-white/10 bg-white/[0.03] p-1 ${canViewStock ? "grid-cols-2" : "grid-cols-1"}`}
         >
-          <TabsTrigger
-            value="stock"
-            className="rounded-lg px-2 py-2 text-xs text-muted-foreground data-[state=active]:bg-[#1a1410] data-[state=active]:text-white data-[state=active]:shadow-sm sm:text-sm"
-          >
-            Stock
-          </TabsTrigger>
-          {isAdmin && (
+          {canViewStock && (
             <TabsTrigger
-              value="menu"
+              value="stock"
               className="rounded-lg px-2 py-2 text-xs text-muted-foreground data-[state=active]:bg-[#1a1410] data-[state=active]:text-white data-[state=active]:shadow-sm sm:text-sm"
             >
-              Menu & recipes
+              Stock
             </TabsTrigger>
           )}
+          <TabsTrigger
+            value="menu"
+            className="rounded-lg px-2 py-2 text-xs text-muted-foreground data-[state=active]:bg-[#1a1410] data-[state=active]:text-white data-[state=active]:shadow-sm sm:text-sm"
+          >
+            Menu & recipes
+          </TabsTrigger>
         </TabsList>
-        <TabsContent value="stock">
-          <StockTab />
-        </TabsContent>
-        {isAdmin && (
-          <TabsContent value="menu">
-            <MenuTab onManageMenu={() => setMenuManagerOpen(true)} />
+        {canViewStock && (
+          <TabsContent value="stock">
+            <StockTab />
           </TabsContent>
         )}
+        <TabsContent value="menu">
+          <MenuTab
+            onManageMenu={() => setMenuManagerOpen(true)}
+            canManageMenu={canManageAvailability}
+            canManageAvailability={canManageAvailability}
+            canManageRecipes={isAdmin}
+            canViewCosts={canViewStock}
+          />
+        </TabsContent>
       </Tabs>
       <MenuItemManager
         open={menuManagerOpen}
@@ -132,9 +147,10 @@ function InventoryPage() {
   );
 }
 
-function useIngredients() {
+function useIngredients(enabled = true) {
   return useQuery({
     queryKey: ["ingredients"],
+    enabled,
     queryFn: async () => {
       const { data, error } = await mysql.from("ingredients").select("*").order("name");
       if (error) throw error;
@@ -567,17 +583,31 @@ function StockTab() {
   );
 }
 
-function MenuTab({ onManageMenu }: { onManageMenu: () => void }) {
+function MenuTab({
+  onManageMenu,
+  canManageMenu,
+  canManageAvailability,
+  canManageRecipes,
+  canViewCosts,
+}: {
+  onManageMenu: () => void;
+  canManageMenu: boolean;
+  canManageAvailability: boolean;
+  canManageRecipes: boolean;
+  canViewCosts: boolean;
+}) {
   const qc = useQueryClient();
-  const { data: ingredients } = useIngredients();
+  const { data: ingredients } = useIngredients(canManageRecipes);
   const menuQuery = useQuery({
-    queryKey: ["menu-admin"],
+    queryKey: ["menu-admin", canViewCosts],
     queryFn: async () => {
       try {
         const { data, error } = await mysql
           .from("menu_items")
           .select(
-            "id, name, category_id, base_price, is_available, target_station, categories(name), recipe_ingredients(id, quantity_req, ingredient_id, ingredients(name, unit, cost_per_unit))",
+            canViewCosts
+              ? "id, name, category_id, base_price, is_available, target_station, categories(name), recipe_ingredients(id, quantity_req, ingredient_id, ingredients(name, unit, cost_per_unit))"
+              : "id, name, category_id, base_price, is_available, target_station, categories(name), recipe_ingredients(id, quantity_req, ingredient_id, ingredients(name, unit))",
           )
           .order("name");
         if (error) throw new Error(error.message);
@@ -627,12 +657,18 @@ function MenuTab({ onManageMenu }: { onManageMenu: () => void }) {
 
   return (
     <div className="mt-4 space-y-4">
-      <div className="flex">
-        <Button variant="outline" onClick={onManageMenu} className="w-full sm:ml-auto sm:w-auto">
-          <Settings2 />
-          Manage menus
-        </Button>
-      </div>
+      {canManageMenu && (
+        <div className="flex">
+          <Button
+            variant="outline"
+            onClick={onManageMenu}
+            className="w-full sm:ml-auto sm:w-auto"
+          >
+            <Settings2 />
+            Manage menus
+          </Button>
+        </div>
+      )}
       {menuQuery.isPending ? (
         <div
           role="status"
@@ -666,23 +702,30 @@ function MenuTab({ onManageMenu }: { onManageMenu: () => void }) {
       ) : menuItems.length === 0 ? (
         <div className="rounded-2xl border border-dashed bg-card p-8 text-center">
           <p className="text-sm text-muted-foreground">
-            No menu items yet — click Manage menus to add your first item.
+            {canManageMenu
+              ? "No menu items yet — click Manage menus to add your first item."
+              : "No menu items are available yet."}
           </p>
-          <Button variant="outline" className="mt-4" onClick={onManageMenu}>
-            Manage menus
-          </Button>
+          {canManageMenu && (
+            <Button variant="outline" className="mt-4" onClick={onManageMenu}>
+              Manage menus
+            </Button>
+          )}
         </div>
       ) : (
         <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
         {menuItems.map((m) => {
-          const cost = (m.recipe_ingredients ?? []).reduce(
-            (s, r) => s + Number(r.quantity_req) * Number(r.ingredients?.cost_per_unit ?? 0),
-            0,
-          );
+          const cost = canViewCosts
+            ? (m.recipe_ingredients ?? []).reduce(
+                (s, r) =>
+                  s + Number(r.quantity_req) * Number(r.ingredients?.cost_per_unit ?? 0),
+                0,
+              )
+            : null;
           const margin =
-            Number(m.base_price) > 0
+            cost !== null && Number(m.base_price) > 0
               ? ((Number(m.base_price) - cost) / Number(m.base_price)) * 100
-              : 0;
+              : null;
           return (
             <div key={m.id} className="rounded-2xl border bg-card p-4">
               <div className="flex items-start justify-between gap-2">
@@ -692,14 +735,30 @@ function MenuTab({ onManageMenu }: { onManageMenu: () => void }) {
                     {m.categories?.name} · {m.target_station}
                   </div>
                 </div>
-                <Switch checked={m.is_available} onCheckedChange={(v) => toggle(m.id, v)} />
+                {canManageAvailability ? (
+                  <Switch checked={m.is_available} onCheckedChange={(v) => toggle(m.id, v)} />
+                ) : (
+                  <span
+                    className={`rounded-full px-2 py-1 text-[10px] font-semibold uppercase ${
+                      m.is_available
+                        ? "bg-success/10 text-success"
+                        : "bg-muted text-muted-foreground"
+                    }`}
+                  >
+                    {m.is_available ? "Available" : "Unavailable"}
+                  </span>
+                )}
               </div>
               <div className="mt-3 flex gap-4 font-mono text-sm tabular">
                 <span>{peso(m.base_price)}</span>
-                <span className="text-muted-foreground">cost {peso(cost)}</span>
-                <span className={margin < 60 ? "text-warning" : "text-success"}>
-                  {margin.toFixed(0)}%
-                </span>
+                {cost !== null && margin !== null && (
+                  <>
+                    <span className="text-muted-foreground">cost {peso(cost)}</span>
+                    <span className={margin < 60 ? "text-warning" : "text-success"}>
+                      {margin.toFixed(0)}%
+                    </span>
+                  </>
+                )}
               </div>
               <ul className="mt-3 space-y-1 text-sm">
                 {(m.recipe_ingredients ?? []).map((r) => (
@@ -710,33 +769,37 @@ function MenuTab({ onManageMenu }: { onManageMenu: () => void }) {
                     <span>{r.ingredients?.name}</span>
                     <span className="flex shrink-0 items-center font-mono">
                       {Number(r.quantity_req)} {r.ingredients?.unit}
-                      <button
-                        type="button"
-                        aria-label={`Remove ${r.ingredients?.name ?? "ingredient"} from ${m.name} recipe`}
-                        className="ml-2 grid size-8 place-items-center rounded-md text-lg text-destructive sm:size-6 sm:text-base sm:opacity-0 sm:group-hover:opacity-100"
-                        onClick={() => removeRecipe(r.id)}
-                      >
-                        ×
-                      </button>
+                      {canManageRecipes && (
+                        <button
+                          type="button"
+                          aria-label={`Remove ${r.ingredients?.name ?? "ingredient"} from ${m.name} recipe`}
+                          className="ml-2 grid size-8 place-items-center rounded-md text-lg text-destructive sm:size-6 sm:text-base sm:opacity-0 sm:group-hover:opacity-100"
+                          onClick={() => removeRecipe(r.id)}
+                        >
+                          ×
+                        </button>
+                      )}
                     </span>
                   </li>
                 ))}
               </ul>
-              <Button
-                size="sm"
-                variant="ghost"
-                className="mt-2 min-h-10"
-                onClick={() => setAddFor(m.id)}
-              >
-                <Plus />
-                Ingredient
-              </Button>
+              {canManageRecipes && (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  className="mt-2 min-h-10"
+                  onClick={() => setAddFor(m.id)}
+                >
+                  <Plus />
+                  Ingredient
+                </Button>
+              )}
             </div>
           );
         })}
         </div>
       )}
-      {menuItems.length > 0 && (
+      {canManageRecipes && menuItems.length > 0 && (
         <Dialog open={!!addFor} onOpenChange={(o) => !o && setAddFor(null)}>
           <DialogContent className="w-[calc(100vw-1rem)] max-h-[calc(100dvh-1rem)] overflow-y-auto p-4 sm:w-full sm:p-6">
             <DialogHeader>
