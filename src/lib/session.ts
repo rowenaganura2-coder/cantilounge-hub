@@ -11,29 +11,53 @@ export type StaffSession = {
 // Cached in localStorage so the POS can boot offline after a prior sign-in.
 const KEY = "cl-staff-session";
 
+function readCachedStaffSession(): StaffSession | null {
+  const cached = localStorage.getItem(KEY);
+  return cached ? (JSON.parse(cached) as StaffSession) : null;
+}
+
+function isNetworkFailure(error: unknown) {
+  const message =
+    error instanceof Error
+      ? error.message
+      : typeof error === "object" && error !== null && "message" in error
+        ? String(error.message)
+        : String(error);
+  return /failed to fetch|network error|network request failed|internet disconnected|load failed/i.test(
+    message,
+  );
+}
+
 export async function loadStaffSession(): Promise<StaffSession | null> {
   if (!navigator.onLine) {
-    const cached = localStorage.getItem(KEY);
-    return cached ? (JSON.parse(cached) as StaffSession) : null;
+    return readCachedStaffSession();
   }
-  const session = await getMysqlSession();
-  if (!session) return null;
-  const [{ data: profile }, { data: roles }] = await Promise.all([
-    mysql
-      .from("staff_profiles")
-      .select("full_name, is_active")
-      .eq("id", session.userId)
-      .maybeSingle(),
-    mysql.from("user_roles").select("role").eq("user_id", session.userId),
-  ]);
-  if (!profile || !profile.is_active) return null;
-  const s: StaffSession = {
-    userId: session.userId,
-    fullName: profile.full_name,
-    roles: (roles ?? []).map((r) => r.role as Role),
-  };
-  localStorage.setItem(KEY, JSON.stringify(s));
-  return s;
+  try {
+    const session = await getMysqlSession();
+    if (!session) return null;
+    const [{ data: profile }, { data: roles }] = await Promise.all([
+      mysql
+        .from("staff_profiles")
+        .select("full_name, is_active")
+        .eq("id", session.userId)
+        .maybeSingle(),
+      mysql.from("user_roles").select("role").eq("user_id", session.userId),
+    ]);
+    if (!profile || !profile.is_active) return null;
+    const staff: StaffSession = {
+      userId: session.userId,
+      fullName: profile.full_name,
+      roles: (roles ?? []).map((r) => r.role as Role),
+    };
+    localStorage.setItem(KEY, JSON.stringify(staff));
+    return staff;
+  } catch (error) {
+    if (isNetworkFailure(error)) {
+      const cached = readCachedStaffSession();
+      if (cached) return cached;
+    }
+    throw error;
+  }
 }
 
 export function clearStaffSessionCache() {

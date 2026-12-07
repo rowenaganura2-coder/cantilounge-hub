@@ -4,7 +4,53 @@
 //     nitro (build-only using cloudflare as a default target), VITE_* env injection, @ path alias,
 //     React/TanStack dedupe, error logger plugins, and sandbox detection (port/host/strictPort).
 // You can pass additional config via defineConfig({ vite: { ... }, etc... }) if needed.
+import { createHash } from "node:crypto";
+import { readFile, writeFile } from "node:fs/promises";
+import { resolve } from "node:path";
 import { defineConfig } from "@lovable.dev/vite-tanstack-config";
+import type { Plugin } from "vite";
+
+function offlinePrecachePlugin(): Plugin {
+  const projectRoot = process.cwd();
+  const publicOutput = resolve(projectRoot, ".output", "public");
+
+  return {
+    name: "cantilounge-offline-precache",
+    apply: "build",
+    async writeBundle(outputOptions, bundle) {
+      if (resolve(outputOptions.dir ?? "") !== publicOutput) return;
+
+      const assets = Object.keys(bundle)
+        .filter((fileName) => /^assets\/.*\.(?:js|css)$/.test(fileName))
+        .sort()
+        .map((fileName) => `/${fileName}`);
+      if (!assets.some((asset) => asset.endsWith(".js"))) {
+        throw new Error("Could not find client JavaScript assets for the offline cache.");
+      }
+
+      const version = createHash("sha256")
+        .update(`${Date.now()}\n${assets.join("\n")}`)
+        .digest("hex")
+        .slice(0, 12);
+      const workerPath = resolve(projectRoot, "public", "service-worker.js");
+      const workerSource = await readFile(workerPath, "utf8");
+      if (!workerSource.includes("__BUILD_VERSION__")) {
+        throw new Error("The service worker build-version placeholder is missing.");
+      }
+
+      await Promise.all([
+        writeFile(
+          resolve(publicOutput, "offline-precache.json"),
+          JSON.stringify({ version, assets }),
+        ),
+        writeFile(
+          resolve(publicOutput, "service-worker.js"),
+          workerSource.replace("__BUILD_VERSION__", version),
+        ),
+      ]);
+    },
+  };
+}
 
 export default defineConfig({
   nitro: {
@@ -16,6 +62,7 @@ export default defineConfig({
     server: { entry: "server" },
   },
   vite: {
+    plugins: [offlinePrecachePlugin()],
     server: {
       host: true,
       allowedHosts: [

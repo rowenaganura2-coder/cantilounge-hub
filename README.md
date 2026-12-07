@@ -37,6 +37,18 @@ tickets remain visible in **Orders**, where they can be edited or voided.
 Orders show a ticket as paid only after the POS records its payment in the
 application database.
 
+## POS offline mode
+
+The app can be installed from a secure HTTPS deployment using the browser's
+**Install app** or **Add to Home Screen** option. Sign in and open the POS while
+online first so this device can cache the app shell and menu. The POS can then
+save checkouts locally while offline and sync them when the connection returns.
+Offline orders are marked pending until the server confirms the sync; do not
+clear this browser's site data or uninstall the app while orders are queued.
+
+Offline support currently covers POS checkout only. Order history, inventory
+changes, staff management, attendance, and analytics still need a connection.
+
 Menu cards use each menu item's `image_url` when set and fall back to a
 category-toned initials badge. Managers and admins can choose **Edit photos** in
 the POS to upload a JPEG, PNG, WebP, or AVIF image (up to 5 MB), save a public
