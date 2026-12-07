@@ -150,6 +150,12 @@ function isManager(actor: PermissionActor) {
   return isAdmin(actor) || actor.roles.includes("MANAGER");
 }
 
+function canManageInventory(actor: PermissionActor) {
+  return actor.roles.some((role) =>
+    ["OWNER", "ADMIN", "MANAGER", "BARISTA", "KITCHEN"].includes(role),
+  );
+}
+
 export function assertPermission(
   table: string,
   operation: string,
@@ -189,12 +195,12 @@ export function assertPermission(
     throw new Error("Audit logs are admin-only and append-only.");
   }
   if (table === "ingredients") {
-    if (!manager) throw new Error("Forbidden");
+    if (!canManageInventory(actor)) throw new Error("Forbidden");
     if (operation === "update" && Object.keys(record).includes("current_stock")) {
       throw new Error("Use adjust_stock to change ingredient stock.");
     }
-    if (!admin && ["insert", "upsert", "delete"].includes(operation)) {
-      throw new Error("Only an owner or admin can manage ingredient records.");
+    if (!admin && operation === "delete") {
+      throw new Error("Only an owner or admin can delete ingredient records.");
     }
     return null;
   }
@@ -305,7 +311,11 @@ export function assertRelationPermissions(
   actor: PermissionActor,
 ) {
   for (const relation of nested) {
-    if (table === "recipe_ingredients" && relation.relation === "ingredients" && !isManager(actor)) {
+    if (
+      table === "recipe_ingredients" &&
+      relation.relation === "ingredients" &&
+      !canManageInventory(actor)
+    ) {
       const allowedFields = actor.roles.includes("CASHIER")
         ? ["name", "unit", "current_stock", "is_available"]
         : ["name", "unit"];

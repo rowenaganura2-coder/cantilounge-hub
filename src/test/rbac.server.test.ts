@@ -74,7 +74,7 @@ describe("MySQL RPC role enforcement", () => {
         assertRelationPermissions(
           "recipe_ingredients",
           [{ relation: "ingredients", fields: ["cost_per_unit"], nested: [] }],
-          actor(["BARISTA"]),
+          actor(["CASHIER"]),
         ),
       ).toThrow("Forbidden");
     });
@@ -90,6 +90,38 @@ describe("MySQL RPC role enforcement", () => {
         assertPermission("ingredients", "update", actor(["CASHIER"]), { is_available: false }),
       ).toThrow("Forbidden");
     });
+
+    it("allows managers, baristas, and kitchen staff to manage ingredient details and stock", () => {
+      for (const role of ["MANAGER", "BARISTA", "KITCHEN"] as const) {
+        expect(() =>
+          assertPermission("ingredients", "insert", actor([role]), { name: "Coffee" }),
+        ).not.toThrow();
+        expect(() =>
+          assertPermission("ingredients", "update", actor([role]), {
+            cost_per_unit: 12,
+            min_threshold: 5,
+            expires_at: null,
+          }),
+        ).not.toThrow();
+        expect(() =>
+          assertPermission("ingredients", "update", actor([role]), { current_stock: 10 }),
+        ).toThrow("Use adjust_stock");
+        expect(() => assertPermission("ingredients", "delete", actor([role]), {})).toThrow(
+          "Only an owner or admin",
+        );
+        expect(() =>
+          assertRelationPermissions(
+            "recipe_ingredients",
+            [{ relation: "ingredients", fields: ["name", "unit", "cost_per_unit"], nested: [] }],
+            actor([role]),
+          ),
+        ).not.toThrow();
+      }
+      expect(() =>
+        assertPermission("ingredients", "insert", actor(["CASHIER"]), { name: "Coffee" }),
+      ).toThrow("Forbidden");
+    });
+
     it("allows owners and admins to manage recipes while managers remain read-only", () => {
       const actorFor = (roles: MysqlRole[]): PermissionActor => ({
         id: "00000000-0000-4000-8000-000000000001",
@@ -167,6 +199,20 @@ describe("MySQL RPC role enforcement", () => {
     sessionState.roles = [role];
     await expect(runMysqlRpc(operation, args)).rejects.toThrow("Forbidden");
   });
+
+  it.each(["MANAGER", "BARISTA", "KITCHEN"] as const)(
+    "%s can adjust ingredient stock",
+    async (role) => {
+      sessionState.roles = [role];
+      await expect(
+        runMysqlRpc("adjust_stock", {
+          _ingredient_id: "ingredient-id",
+          _change: 1,
+          _reason: "RESTOCK",
+        }),
+      ).resolves.toBeUndefined();
+    },
+  );
 
   it.each(["OWNER", "ADMIN"] as const)(
     "%s can read income analytics when there are no completed orders",

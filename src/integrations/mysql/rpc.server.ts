@@ -386,7 +386,7 @@ export async function runMysqlRpc(name: string, args: Record<string, unknown>) {
     });
   }
   if (name === "adjust_stock") {
-    requireRoles(actor.roles, ["OWNER", "ADMIN", "MANAGER"]);
+    requireRoles(actor.roles, ["OWNER", "ADMIN", "MANAGER", "BARISTA", "KITCHEN"]);
     const ingredientId = String(args["_ingredient_id"] ?? "");
     const change = Number(args["_change"]);
     const reason = String(args["_reason"] ?? "").trim();

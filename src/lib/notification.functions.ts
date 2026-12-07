@@ -94,7 +94,9 @@ export const sendLowStockAlerts = createServerFn({ method: "POST" })
   .middleware([requireMysqlAuth])
   .handler(async ({ context }) => {
     if (
-      !context.roles.some((role) => ["OWNER", "ADMIN", "MANAGER", "CASHIER"].includes(role))
+      !context.roles.some((role) =>
+        ["OWNER", "ADMIN", "MANAGER", "CASHIER", "BARISTA", "KITCHEN"].includes(role),
+      )
     ) {
       throw new Error("Forbidden");
     }

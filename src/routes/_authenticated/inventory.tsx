@@ -56,7 +56,8 @@ export const Route = createFileRoute("/_authenticated/inventory")({
 function InventoryPage() {
   const { staff } = Route.useRouteContext();
   const isAdmin = staff.roles.some((role) => role === "OWNER" || role === "ADMIN");
-  const canViewStock = isAdmin || staff.roles.includes("MANAGER");
+  const canViewStock =
+    isAdmin || staff.roles.some((role) => ["MANAGER", "BARISTA", "KITCHEN"].includes(role));
   const canManageAvailability = isAdmin || staff.roles.includes("MANAGER");
   const online = useSync((state) => state.online);
   const qc = useQueryClient();
@@ -167,7 +168,9 @@ function StockTab() {
   const [amount, setAmount] = useState("");
   const [reason, setReason] = useState("RESTOCK");
   const [adjusting, setAdjusting] = useState(false);
-  const [adding, setAdding] = useState(false);
+  const [editorOpen, setEditorOpen] = useState(false);
+  const [editing, setEditing] = useState<Ingredient | null>(null);
+  const [savingIngredient, setSavingIngredient] = useState(false);
   const [n, setN] = useState({
     name: "",
     unit: "g",
@@ -217,40 +220,78 @@ function StockTab() {
     }
   };
 
-  const addIngredient = async () => {
-    const { error } = await mysql.from("ingredients").insert({
-      name: n.name,
-      unit: n.unit,
-      cost_per_unit: Number(n.cost),
-      current_stock: Number(n.stock),
-      min_threshold: Number(n.min),
-      reorder_level: Number(n.min),
-      expires_at: n.expires || null,
-    });
-    if (error) {
-      toast.error(error.message);
-      return;
-    }
-    setAdding(false);
-    setN({ name: "", unit: "g", cost: "0", stock: "0", min: "0", expires: "" });
-    qc.invalidateQueries({ queryKey: ["ingredients"] });
+  const openIngredientEditor = (ingredient?: Ingredient) => {
+    setEditing(ingredient ?? null);
+    setN(
+      ingredient
+        ? {
+            name: ingredient.name,
+            unit: ingredient.unit,
+            cost: String(ingredient.cost_per_unit),
+            stock: String(ingredient.current_stock),
+            min: String(ingredient.min_threshold),
+            expires: ingredient.expires_at ?? "",
+          }
+        : { name: "", unit: "g", cost: "0", stock: "0", min: "0", expires: "" },
+    );
+    setEditorOpen(true);
   };
 
-  const updateExpiry = async (ingredientId: string, value: string) => {
-    const { error } = await mysql
-      .from("ingredients")
-      .update({ expires_at: value || null })
-      .eq("id", ingredientId);
-    if (error) {
-      toast.error(`Could not update expiration date: ${error.message}`);
+  const saveIngredient = async () => {
+    const cost = Number(n.cost);
+    const minimum = Number(n.min);
+    const stock = Number(n.stock);
+    if (!n.name.trim() || !n.unit.trim()) {
+      toast.error("Enter an ingredient name and unit");
       return;
     }
-    qc.invalidateQueries({ queryKey: ["ingredients"] });
-    void notifyLowStock().catch((notificationError: unknown) =>
-      toast.error(
-        `Expiration date saved, but inventory email alert failed: ${notificationError instanceof Error ? notificationError.message : String(notificationError)}`,
-      ),
-    );
+    if (
+      !Number.isFinite(cost) ||
+      cost < 0 ||
+      !Number.isFinite(minimum) ||
+      minimum < 0 ||
+      (!editing && (!Number.isFinite(stock) || stock < 0))
+    ) {
+      toast.error("Enter valid non-negative cost, stock, and minimum values");
+      return;
+    }
+
+    setSavingIngredient(true);
+    try {
+      const { error } = editing
+        ? await mysql
+            .from("ingredients")
+            .update({
+              name: n.name.trim(),
+              unit: n.unit.trim(),
+              cost_per_unit: cost,
+              min_threshold: minimum,
+              reorder_level: minimum,
+              expires_at: n.expires || null,
+            })
+            .eq("id", editing.id)
+        : await mysql.from("ingredients").insert({
+            name: n.name.trim(),
+            unit: n.unit.trim(),
+            cost_per_unit: cost,
+            current_stock: stock,
+            min_threshold: minimum,
+            reorder_level: minimum,
+            expires_at: n.expires || null,
+          });
+      if (error) {
+        toast.error(error.message);
+        return;
+      }
+      toast.success(editing ? "Ingredient updated" : "Ingredient added");
+      setEditorOpen(false);
+      setEditing(null);
+      qc.invalidateQueries({ queryKey: ["ingredients"] });
+    } catch (error) {
+      toast.error(getErrorMessage(error));
+    } finally {
+      setSavingIngredient(false);
+    }
   };
 
   return (
@@ -264,7 +305,7 @@ function StockTab() {
         </div>
       )}
       <div className="grid grid-cols-1 gap-2 sm:flex sm:flex-wrap sm:justify-end">
-        <Button onClick={() => setAdding(true)} className="w-full sm:w-auto">
+        <Button onClick={() => openIngredientEditor()} className="w-full sm:w-auto">
           <Plus />
           Add ingredient
         </Button>
@@ -306,31 +347,28 @@ function StockTab() {
                   <td className="p-3 font-mono text-muted-foreground">
                     {Number(i.min_threshold).toLocaleString()}
                   </td>
-                  <td className="p-3">
-                    <Input
-                      aria-label={`${i.name} expiration date`}
-                      type="date"
-                      value={i.expires_at ?? ""}
-                      onChange={(event) => void updateExpiry(i.id, event.target.value)}
-                      className="h-9 min-w-36 border-[#442E24] bg-[#120B09] text-xs [color-scheme:dark]"
-                    />
-                  </td>
+                  <td className="p-3">{i.expires_at || "—"}</td>
                   <td className="p-3 font-mono">₱{Number(i.cost_per_unit).toFixed(4)}</td>
                   <td className="p-3 font-mono">
                     {peso(Number(i.cost_per_unit) * Number(i.current_stock))}
                   </td>
                   <td className="p-3 text-right">
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      onClick={() => {
-                        setAmount("");
-                        setReason("RESTOCK");
-                        setAdj(i);
-                      }}
-                    >
-                      Adjust
-                    </Button>
+                    <div className="flex justify-end gap-2">
+                      <Button size="sm" variant="outline" onClick={() => openIngredientEditor(i)}>
+                        Edit
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => {
+                          setAmount("");
+                          setReason("RESTOCK");
+                          setAdj(i);
+                        }}
+                      >
+                        Adjust
+                      </Button>
+                    </div>
                   </td>
                 </tr>
               );
@@ -531,10 +569,10 @@ function StockTab() {
         </DialogContent>
       </Dialog>
 
-      <Dialog open={adding} onOpenChange={setAdding}>
+      <Dialog open={editorOpen} onOpenChange={setEditorOpen}>
         <DialogContent className="w-[calc(100vw-1rem)] max-h-[calc(100dvh-1rem)] overflow-y-auto p-4 sm:w-full sm:p-6">
           <DialogHeader>
-            <DialogTitle>New ingredient</DialogTitle>
+            <DialogTitle>{editing ? "Edit ingredient" : "New ingredient"}</DialogTitle>
           </DialogHeader>
           <Input
             placeholder="Name"
@@ -553,14 +591,18 @@ function StockTab() {
               value={n.cost}
               onChange={(e) => setN({ ...n, cost: e.target.value })}
             />
+            {!editing && (
+              <Input
+                type="number"
+                min="0"
+                placeholder="Current stock"
+                value={n.stock}
+                onChange={(e) => setN({ ...n, stock: e.target.value })}
+              />
+            )}
             <Input
               type="number"
-              placeholder="Current stock"
-              value={n.stock}
-              onChange={(e) => setN({ ...n, stock: e.target.value })}
-            />
-            <Input
-              type="number"
+              min="0"
               placeholder="Low-stock level"
               value={n.min}
               onChange={(e) => setN({ ...n, min: e.target.value })}
@@ -574,8 +616,8 @@ function StockTab() {
               />
             </label>
           </div>
-          <Button onClick={addIngredient} disabled={!n.name}>
-            Add
+          <Button onClick={saveIngredient} disabled={savingIngredient || !n.name.trim()}>
+            {savingIngredient ? "Saving..." : editing ? "Save changes" : "Add"}
           </Button>
         </DialogContent>
       </Dialog>

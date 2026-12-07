@@ -18,7 +18,6 @@ import {
 import { TicketEditor } from "@/routes/_authenticated/pos";
 import { sendDailySalesReport, sendVoidAlert } from "@/lib/notification.functions";
 import { requireRouteRoles } from "@/lib/route-access";
-import { LiveOrderQueue } from "@/components/live-order-queue";
 
 type Order = Database["public"]["Tables"]["orders"]["Row"];
 type OrderItem = Database["public"]["Tables"]["order_items"]["Row"];
@@ -139,45 +138,22 @@ function OrdersRoute() {
 }
 
 function StaffOrdersWorkspace({ roles }: { roles: Role[] }) {
-  const [view, setView] = useState<"queue" | "history">("queue");
+  const canEditOrders = roles.some((role) =>
+    ["OWNER", "ADMIN", "MANAGER", "CASHIER"].includes(role),
+  );
 
+  if (canEditOrders) {
+    return (
+      <OrdersErrorBoundary>
+        <OrderHistoryPage staffMode />
+      </OrdersErrorBoundary>
+    );
+  }
   return (
-    <div className="min-h-screen bg-[radial-gradient(circle_at_top,_rgba(212,163,115,0.13),_transparent_36%),#1A120F] text-[#FAF0E6]">
-      <div className="mx-auto max-w-5xl px-4 pt-4 sm:px-6 sm:pt-6 lg:px-8 lg:pt-8">
-        <div className="mb-6 flex flex-wrap gap-2" role="group" aria-label="Orders view">
-          <Button
-            type="button"
-            aria-pressed={view === "queue"}
-            onClick={() => setView("queue")}
-            className={
-              view === "queue"
-                ? "bg-[#B85D19] text-white hover:bg-[#A34F15]"
-                : "border border-[#4A3831] bg-[#1C120E] text-[#C8B6A6] hover:bg-[#2A1C16]"
-            }
-          >
-            Live queue
-          </Button>
-          <Button
-            type="button"
-            aria-pressed={view === "history"}
-            onClick={() => setView("history")}
-            className={
-              view === "history"
-                ? "bg-[#B85D19] text-white hover:bg-[#A34F15]"
-                : "border border-[#4A3831] bg-[#1C120E] text-[#C8B6A6] hover:bg-[#2A1C16]"
-            }
-          >
-            Order history
-          </Button>
-        </div>
+    <div className="min-h-screen bg-[radial-gradient(circle_at_top,_rgba(212,163,115,0.13),_transparent_36%),#1A120F] px-4 py-6 text-[#FAF0E6] sm:px-6 lg:px-8">
+      <div className="mx-auto max-w-5xl">
+        <StaffOrderHistory />
       </div>
-      {view === "queue" ? (
-        <LiveOrderQueue roles={roles} />
-      ) : (
-        <div className="mx-auto max-w-5xl px-4 pb-4 sm:px-6 sm:pb-6 lg:px-8 lg:pb-8">
-          <StaffOrderHistory />
-        </div>
-      )}
     </div>
   );
 }
@@ -332,10 +308,16 @@ function AdminOrdersWorkspace() {
   );
 }
 
-function OrderHistoryPage() {
+function OrderHistoryPage({ staffMode = false }: { staffMode?: boolean }) {
   const qc = useQueryClient();
   const navigate = useNavigate();
   const { staff } = Route.useRouteContext();
+  const canManageOpenOrders = staff.roles.some((role) =>
+    ["OWNER", "ADMIN", "MANAGER", "CASHIER"].includes(role),
+  );
+  const canViewOrderAudit = staff.roles.some((role) =>
+    ["OWNER", "ADMIN", "MANAGER"].includes(role),
+  );
   const emailReport = useServerFn(sendDailySalesReport);
   const notifyVoid = useServerFn(sendVoidAlert);
   const [selectedOrder, setSelectedOrder] = useState<Order | null>(null);
@@ -370,6 +352,7 @@ function OrderHistoryPage() {
     isLoading: settledOrdersLoading,
   } = useQuery({
     queryKey: ["order-history-settled-orders", selectedDay],
+    enabled: !staffMode,
     queryFn: async () => {
       const { data, error } = await mysql
         .from("orders")
@@ -387,6 +370,7 @@ function OrderHistoryPage() {
     isLoading: dailyAuditLoading,
   } = useQuery({
     queryKey: ["order-history-daily-events", selectedDay],
+    enabled: canViewOrderAudit,
     queryFn: async () => {
       const { data, error } = await mysql
         .from("order_audit_logs")
@@ -421,7 +405,7 @@ function OrderHistoryPage() {
   );
   const { data: cashiers, isError: cashiersError } = useQuery({
     queryKey: ["order-history-cashiers", cashierIds.join(",")],
-    enabled: cashierIds.length > 0,
+    enabled: !staffMode && cashierIds.length > 0,
     queryFn: async () => {
       const { data, error } = await mysql
         .from("staff_profiles")
@@ -640,7 +624,7 @@ function OrderHistoryPage() {
     isError: auditError,
   } = useQuery({
     queryKey: ["order-audit", selectedOrder?.id],
-    enabled: !!selectedOrder,
+    enabled: !!selectedOrder && canViewOrderAudit,
     queryFn: async () => {
       if (!selectedOrder) return [];
       const { data, error } = await mysql
@@ -727,10 +711,13 @@ function OrderHistoryPage() {
           </p>
           <h1 className="font-display text-4xl text-[#FAF0E6] sm:text-5xl">Order History</h1>
           <p className="mt-2 text-sm text-[#C8B6A6]">
-            Daily sales, tender reconciliation, shift totals, and open-ticket history.
+            {staffMode
+              ? "Review order history and manage open tickets."
+              : "Daily sales, tender reconciliation, shift totals, and open-ticket history."}
           </p>
         </header>
 
+        {!staffMode && (
         <section className="mb-6 space-y-4">
           <div className="flex flex-wrap items-end justify-between gap-3">
             <div>
@@ -830,6 +817,7 @@ function OrderHistoryPage() {
             </>
           )}
         </section>
+        )}
 
         <section className="overflow-hidden rounded-3xl border border-[#4A3831] bg-[#1D130E]/85 shadow-[0_24px_60px_rgba(0,0,0,0.2)] backdrop-blur-xl">
           <div className="flex items-end justify-between gap-3 border-b border-[#4A3831] p-4 sm:p-6">
@@ -856,7 +844,8 @@ function OrderHistoryPage() {
             <p role="alert" className="p-6 text-sm text-rose-200">
               Could not load order history. Please try again.
             </p>
-          ) : isLoading || dailyAuditLoading || dailyActivityOrdersLoading ? (
+          ) : isLoading ||
+            (!staffMode && (dailyAuditLoading || dailyActivityOrdersLoading)) ? (
             <p className="p-6 text-sm text-[#C8B6A6]">Loading previous orders…</p>
           ) : visibleOrders.length ? (
             <div className="overflow-x-auto">
@@ -1085,7 +1074,9 @@ function OrderHistoryPage() {
                   {peso(Number(selectedOrder?.total_amount ?? 0))}
                 </span>
               </div>
-              {selectedOrder.status !== "CANCELLED" && !selectedOrder.settled_at && (
+              {canManageOpenOrders &&
+                selectedOrder.status !== "CANCELLED" &&
+                !selectedOrder.settled_at && (
                 <div className="grid grid-cols-2 gap-2 border-t border-[#442E24] pt-3">
                   <Button
                     variant="outline"
@@ -1114,7 +1105,8 @@ function OrderHistoryPage() {
                   </Button>
                 </div>
               )}
-              <div className="border-t border-[#442E24] pt-3">
+              {canViewOrderAudit && (
+                <div className="border-t border-[#442E24] pt-3">
                 <h3 className="mb-2 text-sm font-semibold text-[#D4A373]">Ticket audit</h3>
                 {auditLoading ? (
                   <p className="text-xs text-[#C8B6A6]">Loading audit history…</p>
@@ -1149,7 +1141,8 @@ function OrderHistoryPage() {
                 ) : (
                   <p className="text-xs text-[#A98D7D]">No modifications recorded.</p>
                 )}
-              </div>
+                </div>
+              )}
             </div>
           )}
         </DialogContent>
