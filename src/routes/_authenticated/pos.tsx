@@ -166,23 +166,84 @@ function isHeldTicket(value: unknown): value is HeldTicket {
   );
 }
 
-function isDraftCartLine(value: unknown): value is CartLine {
-  if (!isRecord(value) || typeof value["qty"] !== "number" || value["qty"] < 0) return false;
-  return value["qty"] === 0 ? isCartLine({ ...value, qty: 1 }) : isCartLine(value);
+function normalizeDraftCartLine(value: unknown): CartLine | null {
+  if (!isRecord(value) || !isRecord(value["item"])) return null;
+  const item = value["item"];
+  const qty = value["qty"];
+  const modifiers = value["modifiers"];
+  if (
+    typeof value["key"] !== "string" ||
+    typeof qty !== "number" ||
+    !Number.isFinite(qty) ||
+    qty < 0 ||
+    typeof value["modPrice"] !== "number" ||
+    !Number.isFinite(value["modPrice"]) ||
+    typeof item["id"] !== "string" ||
+    typeof item["name"] !== "string" ||
+    typeof item["category_id"] !== "string" ||
+    typeof item["base_price"] !== "number" ||
+    !Number.isFinite(item["base_price"]) ||
+    (item["target_station"] !== "BARISTA" && item["target_station"] !== "KITCHEN")
+  ) {
+    return null;
+  }
+  if (
+    modifiers !== null &&
+    (!isRecord(modifiers) ||
+      typeof modifiers["sugar"] !== "string" ||
+      typeof modifiers["ice"] !== "string" ||
+      typeof modifiers["milk"] !== "string")
+  ) {
+    return null;
+  }
+  if (value["orderItemId"] !== undefined && typeof value["orderItemId"] !== "string") {
+    return null;
+  }
+
+  return {
+    key: value["key"],
+    qty,
+    modPrice: value["modPrice"],
+    modifiers: modifiers as Modifiers | null,
+    ...(typeof value["orderItemId"] === "string" ? { orderItemId: value["orderItemId"] } : {}),
+    item: {
+      id: item["id"],
+      name: item["name"],
+      category_id: item["category_id"],
+      base_price: item["base_price"],
+      target_station: item["target_station"],
+      is_available: typeof item["is_available"] === "boolean" ? item["is_available"] : false,
+      is_active: typeof item["is_active"] === "boolean" ? item["is_active"] : true,
+      image_url: typeof item["image_url"] === "string" ? item["image_url"] : null,
+      makeable: typeof item["makeable"] === "number" ? item["makeable"] : null,
+    },
+  };
 }
 
-function isPosDraft(value: unknown): value is PosDraft {
-  return (
-    isRecord(value) &&
-    Array.isArray(value["cart"]) &&
-    value["cart"].every(isDraftCartLine) &&
-    ["DINE_IN", "TAKEOUT", "ADVANCE"].includes(String(value["orderType"])) &&
-    ["NONE", "STUDENT", "SENIOR"].includes(String(value["discount"])) &&
-    typeof value["customer"] === "string" &&
-    typeof value["tableNumber"] === "string" &&
-    (value["resumedOrderId"] === null || typeof value["resumedOrderId"] === "string") &&
-    (value["resumedOrderNumber"] === null || typeof value["resumedOrderNumber"] === "number")
-  );
+function parsePosDraft(value: unknown): PosDraft | null {
+  if (
+    !isRecord(value) ||
+    !Array.isArray(value["cart"]) ||
+    !["DINE_IN", "TAKEOUT", "ADVANCE"].includes(String(value["orderType"])) ||
+    !["NONE", "STUDENT", "SENIOR"].includes(String(value["discount"])) ||
+    typeof value["customer"] !== "string" ||
+    typeof value["tableNumber"] !== "string" ||
+    (value["resumedOrderId"] !== null && typeof value["resumedOrderId"] !== "string") ||
+    (value["resumedOrderNumber"] !== null && typeof value["resumedOrderNumber"] !== "number")
+  ) {
+    return null;
+  }
+  const cart = value["cart"].map(normalizeDraftCartLine);
+  if (cart.some((line) => line === null)) return null;
+  return {
+    cart: cart.filter((line): line is CartLine => line !== null),
+    orderType: value["orderType"] as PosDraft["orderType"],
+    discount: value["discount"] as PosDraft["discount"],
+    customer: value["customer"],
+    tableNumber: value["tableNumber"],
+    resumedOrderId: value["resumedOrderId"],
+    resumedOrderNumber: value["resumedOrderNumber"],
+  };
 }
 
 function readPosDraft(): PosDraft | null {
@@ -193,8 +254,9 @@ function readPosDraft(): PosDraft | null {
     const serialized = window.sessionStorage.getItem(POS_DRAFT_KEY);
     if (!serialized) return null;
     const parsed: unknown = JSON.parse(serialized);
-    if (!isPosDraft(parsed)) throw new Error("Saved active order has an invalid format.");
-    return parsed;
+    const draft = parsePosDraft(parsed);
+    if (!draft) throw new Error("Saved active order has an invalid format.");
+    return draft;
   } catch (error) {
     console.error("Could not restore the active order draft.", error);
     return null;
