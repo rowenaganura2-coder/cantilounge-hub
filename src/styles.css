@@ -97,18 +97,64 @@
 @layer base {
   * {
     border-color: var(--color-border);
+    box-sizing: border-box;
+  }
+  html {
+    min-width: 320px;
+    overflow-x: hidden;
   }
   body {
+    min-width: 320px;
+    min-height: 100vh;
+    margin: 0;
+    overflow-x: hidden;
     background-color: var(--color-background);
     color: var(--color-foreground);
     font-family: var(--font-sans);
     -webkit-tap-highlight-color: transparent;
+    -webkit-text-size-adjust: 100%;
+  }
+  button,
+  input,
+  select,
+  textarea {
+    touch-action: manipulation;
+  }
+  input,
+  select,
+  textarea {
+    font-size: 16px;
   }
   h1,
   h2,
   h3 {
     font-family: var(--font-display);
     letter-spacing: -0.01em;
+  }
+}
+
+@media (max-width: 639px) {
+  body {
+    overscroll-behavior-y: none;
+  }
+
+  button,
+  [role="button"] {
+    min-height: 44px;
+  }
+
+  input,
+  select,
+  textarea {
+    min-height: 44px;
+  }
+
+  [data-radix-popper-content-wrapper] {
+    max-width: calc(100vw - 1rem);
+  }
+
+  [role="dialog"] {
+    max-width: calc(100vw - 1rem);
   }
 }
 

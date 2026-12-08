@@ -54,12 +54,19 @@ function LoginPage() {
   const submit = async (code: string) => {
     if (!selected) return;
     setBusy(true);
+    let result: Awaited<ReturnType<typeof signInStaff>>;
     try {
-      await signInStaff({ data: { userId: selected.id, pin: code } });
+      result = await signInStaff({ data: { userId: selected.id, pin: code } });
     } catch {
       setBusy(false);
       setPin("");
-      toast.error("Wrong PIN");
+      toast.error("Sign-in failed. Check your connection and try again.");
+      return;
+    }
+    if (!result.authenticated) {
+      setBusy(false);
+      setPin("");
+      toast.error("Wrong PIN or inactive account");
       return;
     }
     const s = await loadStaffSession();
@@ -82,9 +89,9 @@ function LoginPage() {
 
   return (
     <div className="min-h-screen bg-[#1A120F] text-[#F5EBE0]">
-      <div className="mx-auto grid min-h-screen max-w-7xl grid-cols-1 gap-6 px-4 py-6 sm:px-6 lg:grid-cols-12 lg:px-10 lg:py-10">
+      <div className="mx-auto grid min-h-screen max-w-7xl grid-cols-1 gap-6 px-3 py-4 sm:px-6 sm:py-6 lg:grid-cols-12 lg:px-10 lg:py-10">
         <section className="lg:col-span-7">
-          <header className="mb-8 flex items-center gap-3">
+          <header className="mb-5 flex items-center gap-3 sm:mb-8">
             <div className="flex h-12 w-28 items-center justify-center overflow-hidden rounded-xl bg-[#F5EBE0]/5 ring-1 ring-[#5A3E31]/70 backdrop-blur-sm">
               <CafeLogo className="h-10 w-auto object-contain" />
             </div>
@@ -94,10 +101,30 @@ function LoginPage() {
             </div>
           </header>
 
-          <div className="rounded-[28px] border border-[#5A3E31]/80 bg-[#2A1F1B]/60 p-4 shadow-[0_30px_80px_rgba(0,0,0,0.28)] backdrop-blur-md sm:p-5 lg:p-6">
+          <div className="rounded-2xl border border-[#5A3E31]/80 bg-[#2A1F1B]/60 p-3 shadow-[0_30px_80px_rgba(0,0,0,0.28)] backdrop-blur-md sm:rounded-[28px] sm:p-5 lg:p-6">
             {staff.isLoading ? (
               <div className="grid min-h-[420px] place-items-center">
                 <Loader2 className="animate-spin text-[#D4A373]" />
+              </div>
+            ) : staff.isError ? (
+              <div
+                role="alert"
+                className="mx-auto flex min-h-[320px] max-w-lg flex-col items-center justify-center gap-4 text-center"
+              >
+                <h2 className="font-display text-3xl text-[#FAF0E6]">
+                  Staff accounts are unavailable
+                </h2>
+                <p className="text-sm text-[#C8B6A6]">
+                  Check that MySQL is running and that DATABASE_URL points to the database where
+                  these staff accounts were created.
+                </p>
+                <Button
+                  variant="outline"
+                  onClick={() => void staff.refetch()}
+                  className="border-[#5A3E31] bg-[#2C1E18] text-[#F5EBE0] hover:bg-[#352620]"
+                >
+                  Try again
+                </Button>
               </div>
             ) : staff.data && staff.data.length === 0 ? (
               <OwnerSetup onDone={() => staff.refetch()} />
@@ -106,7 +133,9 @@ function LoginPage() {
                 <div className="mb-5 flex items-end justify-between gap-3">
                   <div>
                     <p className="text-xs uppercase tracking-[0.25em] text-[#D4A373]">Clock in</p>
-                    <h2 className="mt-2 font-display text-4xl text-[#FAF0E6] sm:text-5xl">Who's on shift?</h2>
+                    <h2 className="mt-2 font-display text-3xl text-[#FAF0E6] sm:text-5xl">
+                      Who's on shift?
+                    </h2>
                   </div>
                 </div>
                 <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
@@ -121,32 +150,34 @@ function LoginPage() {
                     Staff sign up
                   </button>
                 </div>
-                <div className="grid grid-cols-2 gap-4 sm:grid-cols-3">
+                <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 sm:gap-4">
                   {staff.data?.map((s) => (
                     <button
                       key={s.id}
                       onClick={() => setSelected(s)}
-                      className="group relative overflow-hidden rounded-2xl border border-[#4A3831] bg-[#2C1E18]/70 p-4 text-left shadow-[inset_0_1px_0_rgba(255,255,255,0.02)] transition duration-200 hover:-translate-y-0.5 hover:border-[#D4A373] hover:bg-[#352620]/80 hover:shadow-[0_18px_36px_rgba(0,0,0,0.18)]"
+                      className="group relative min-h-[132px] overflow-hidden rounded-2xl border border-[#4A3831] bg-[#2C1E18]/70 p-3 text-left shadow-[inset_0_1px_0_rgba(255,255,255,0.02)] transition duration-200 hover:-translate-y-0.5 hover:border-[#D4A373] hover:bg-[#352620]/80 hover:shadow-[0_18px_36px_rgba(0,0,0,0.18)] sm:p-4"
                     >
                       <div className="mb-4 flex items-center justify-between">
                         <div className="grid size-11 place-items-center rounded-full bg-[#D4A373]/20 font-display text-xl text-[#F7D9AE] ring-1 ring-[#D4A373]/25">
                           {s.full_name.charAt(0)}
                         </div>
-                        <span className="rounded-full border border-[#D4A373]/25 bg-[#D4A373]/10 px-2 py-0.5 text-[9px] uppercase tracking-[0.2em] text-[#E9B988]">
+                        <span className="hidden rounded-full border border-[#D4A373]/25 bg-[#D4A373]/10 px-2 py-0.5 text-[9px] uppercase tracking-[0.2em] text-[#E9B988] sm:inline">
                           Sign in
                         </span>
                       </div>
                       <div className="font-semibold text-[#FAF0E6]">{s.full_name}</div>
                     </button>
                   ))}
-                  {Array.from({ length: Math.max(0, 6 - (staff.data?.length ?? 0) % 6) }).map((_, i) => (
-                    <div
-                      key={`placeholder-${i}`}
-                      className="flex min-h-[150px] items-center justify-center rounded-2xl border border-dashed border-[#5A3E31] bg-[#201916]/40 text-center text-[10px] uppercase tracking-[0.2em] text-[#8B7367]"
-                    >
-                      Open shift
-                    </div>
-                  ))}
+                  {Array.from({ length: Math.max(0, 6 - ((staff.data?.length ?? 0) % 6)) }).map(
+                    (_, i) => (
+                      <div
+                        key={`placeholder-${i}`}
+                        className="flex min-h-[150px] items-center justify-center rounded-2xl border border-dashed border-[#5A3E31] bg-[#201916]/40 text-center text-[10px] uppercase tracking-[0.2em] text-[#8B7367]"
+                      >
+                        Open shift
+                      </div>
+                    ),
+                  )}
                 </div>
               </section>
             ) : (
@@ -193,7 +224,7 @@ function LoginPage() {
           </div>
         </section>
 
-        <aside className="lg:col-span-5">
+        <aside className="hidden lg:col-span-5 lg:block">
           <div className="relative flex min-h-[420px] h-full items-center justify-center overflow-hidden rounded-[30px] border border-[#5A3E31] p-6 text-[#FAF0E6] shadow-[0_30px_80px_rgba(0,0,0,0.24)] lg:min-h-[640px] lg:p-8">
             <div
               aria-hidden="true"
@@ -212,14 +243,20 @@ function LoginPage() {
               <div className="mb-4 rotate-[-4deg] rounded-[24px] border border-[#5A3E31]/20 bg-[#F1E4D0] p-3 shadow-[0_18px_30px_rgba(73,52,48,0.12)]">
                 <CafeLogo className="h-24 w-auto object-contain" />
               </div>
-              <p className="text-xs uppercase tracking-[0.35em] text-[#E9B988]">Coffee • Books • Community</p>
-              <h3 className="mt-4 font-display text-4xl leading-none text-[#FAF0E6]">Where books meet brews.</h3>
+              <p className="text-xs uppercase tracking-[0.35em] text-[#E9B988]">
+                Coffee • Books • Community
+              </p>
+              <h3 className="mt-4 font-display text-4xl leading-none text-[#FAF0E6]">
+                Where books meet brews.
+              </h3>
               <p className="mt-4 max-w-sm text-sm text-[#F5EBE0]/90">
                 A warm corner for slow pours, handwritten notes, and the rhythm of the shift.
               </p>
               <div className="mt-6 flex items-center gap-3 text-[#E9B988]">
                 <span className="h-px w-10 bg-[#E9B988]/70" />
-                <span className="font-mono text-[10px] uppercase tracking-[0.22em]">Open all day</span>
+                <span className="font-mono text-[10px] uppercase tracking-[0.22em]">
+                  Open all day
+                </span>
                 <span className="h-px w-10 bg-[#E9B988]/70" />
               </div>
             </div>

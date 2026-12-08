@@ -96,7 +96,7 @@ function Shell() {
 
   return (
     <div className="flex min-h-screen min-w-0 flex-col bg-[#100A08]/90 sm:flex-row">
-      <header className="sticky top-0 z-40 flex h-12 w-full items-center justify-between border-b border-[#2D1B14] bg-[#100A08]/95 px-3 backdrop-blur-md sm:hidden">
+      <header className="sticky top-0 z-40 flex h-[calc(3rem+env(safe-area-inset-top))] w-full items-center justify-between border-b border-[#2D1B14] bg-[#100A08]/95 px-3 pt-[env(safe-area-inset-top)] backdrop-blur-md sm:hidden">
         <div className="flex min-w-0 items-center gap-2">
           <div className="grid size-8 shrink-0 place-items-center overflow-hidden rounded-lg bg-[#1B120F] ring-1 ring-[#4A3831]">
             <CafeLogo className="size-7 object-cover" />

@@ -25,7 +25,11 @@ export function readSession(): MysqlSession | null {
   const token = getCookie(SESSION_COOKIE);
   if (!token) return null;
   const [encoded, signature] = token.split(".");
-  if (!encoded || !signature || !timingSafeEqual(Buffer.from(signature), Buffer.from(sign(encoded)))) {
+  if (
+    !encoded ||
+    !signature ||
+    !timingSafeEqual(Buffer.from(signature), Buffer.from(sign(encoded)))
+  ) {
     return null;
   }
   try {
@@ -51,17 +55,16 @@ export async function verifyPin(pin: string, stored: string) {
 }
 
 export async function signInStaffServer(data: { userId: string; pin: string }) {
-  const users = await queryRows<{
-    id: string;
-    password_hash: string;
-    is_active: number;
-  } & import("mysql2/promise").RowDataPacket>(
-    "SELECT id, password_hash, is_active FROM users WHERE id = ? LIMIT 1",
-    [data.userId],
-  );
+  const users = await queryRows<
+    {
+      id: string;
+      password_hash: string;
+      is_active: number;
+    } & import("mysql2/promise").RowDataPacket
+  >("SELECT id, password_hash, is_active FROM users WHERE id = ? LIMIT 1", [data.userId]);
   const user = users[0];
   if (!user || !user.is_active || !(await verifyPin(data.pin, user.password_hash))) {
-    throw new Error("Wrong PIN or inactive account.");
+    return { authenticated: false as const };
   }
   const session: MysqlSession = {
     userId: user.id,
@@ -75,7 +78,7 @@ export async function signInStaffServer(data: { userId: string; pin: string }) {
     path: "/",
     maxAge: SESSION_SECONDS,
   });
-  return { userId: user.id };
+  return { authenticated: true as const, userId: user.id };
 }
 
 export async function getMysqlSessionServer() {
@@ -91,14 +94,13 @@ export function signOutStaffServer() {
 export async function requireStaff() {
   const session = readSession();
   if (!session) throw new Error("Unauthorized");
-  const users = await queryRows<{
-    id: string;
-    is_active: number;
-    full_name: string;
-  } & import("mysql2/promise").RowDataPacket>(
-    "SELECT id, is_active, full_name FROM users WHERE id = ? LIMIT 1",
-    [session.userId],
-  );
+  const users = await queryRows<
+    {
+      id: string;
+      is_active: number;
+      full_name: string;
+    } & import("mysql2/promise").RowDataPacket
+  >("SELECT id, is_active, full_name FROM users WHERE id = ? LIMIT 1", [session.userId]);
   const user = users[0];
   if (!user || !user.is_active) throw new Error("Unauthorized");
   const roles = await queryRows<{ role: MysqlRole } & import("mysql2/promise").RowDataPacket>(

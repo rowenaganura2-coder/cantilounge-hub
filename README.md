@@ -93,4 +93,10 @@ category, and prep station. Removing an item archives it from the POS when it
 already appears on tickets or ingredient recipes, preserving those records;
 otherwise the unused menu row is deleted. Archived items can be restored.
 
-Import `cantilounge_xampp.sql` into XAMPP's MySQL database before using the app.
+For local runs, `DATABASE_URL` selects which database contains the staff accounts.
+Without it, the app uses the local XAMPP database at
+`127.0.0.1:3306/cantilounge_hub`; start XAMPP's MySQL service and import
+`cantilounge_xampp.sql` there. Accounts in a hosted database will not appear in
+the local app unless its `.env` points to that same database. The production
+server started with `node scripts/start.mjs` loads the project's `.env` file
+automatically when it exists.

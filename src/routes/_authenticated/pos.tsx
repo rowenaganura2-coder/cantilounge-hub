@@ -768,9 +768,9 @@ function PosPage() {
   };
 
   return (
-    <div className="relative h-[calc(100dvh-3rem)] min-h-0 overflow-hidden bg-[url('/cafee.avif')] bg-cover bg-center bg-no-repeat text-[#FAF0E6] sm:h-dvh">
+    <div className="relative h-[calc(100dvh-3rem-env(safe-area-inset-top))] min-h-0 overflow-hidden pb-16 bg-[url('/cafee.avif')] bg-cover bg-center bg-no-repeat text-[#FAF0E6] sm:h-dvh sm:pb-0">
       <div className="absolute inset-0 bg-[#160E0B]/85 backdrop-blur-[2px]" />
-      <div className="relative z-10 mx-auto grid h-full min-h-0 max-w-[1600px] grid-cols-1 content-start gap-6 overflow-y-auto p-4 sm:p-5 lg:grid-cols-[minmax(0,1fr)_380px] lg:content-stretch lg:overflow-hidden lg:p-6">
+      <div className="relative z-10 mx-auto grid h-full min-h-0 max-w-[1600px] grid-cols-1 content-start gap-4 overflow-y-auto p-3 sm:gap-6 sm:p-5 lg:grid-cols-[minmax(0,1fr)_380px] lg:content-stretch lg:overflow-hidden lg:p-6">
         <section className="flex min-h-0 flex-col rounded-[32px] border border-[#4A3831] bg-[#1E1512]/80 p-4 shadow-[0_30px_80px_rgba(0,0,0,0.28)] backdrop-blur-md sm:p-5 lg:p-6">
           <header className="mb-5 flex flex-col items-stretch gap-3 border-b border-[#4A3831]/70 pb-4 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
             <div className="flex min-w-0 items-center gap-3">
@@ -879,7 +879,7 @@ function PosPage() {
               <Loader2 className="animate-spin text-[#D4A373]" />
             </div>
           ) : (
-            <div className="scrollbar-espresso grid min-h-0 flex-1 auto-rows-max grid-cols-2 gap-4 overflow-y-auto overscroll-contain pb-6 pr-1 scroll-smooth md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
+            <div className="scrollbar-espresso grid min-h-0 flex-1 auto-rows-max grid-cols-1 gap-3 overflow-y-auto overscroll-contain pb-6 pr-1 scroll-smooth sm:grid-cols-2 sm:gap-4 xl:grid-cols-3 2xl:grid-cols-4">
               {items.length === 0 && (
                 <p className="col-span-full mt-10 text-center text-sm text-[#C8B6A6]">
                   Nothing in this category can be made right now.
@@ -967,7 +967,7 @@ function PosPage() {
           )}
         </section>
 
-        <aside className="flex min-h-0 flex-col rounded-[32px] border border-[#4A3831] bg-[#1A110D]/90 p-4 shadow-[0_26px_60px_rgba(0,0,0,0.2)] backdrop-blur-lg sm:p-5">
+        <aside id="pos-cart" className="flex min-h-0 scroll-mt-16 flex-col rounded-[32px] border border-[#4A3831] bg-[#1A110D]/90 p-4 shadow-[0_26px_60px_rgba(0,0,0,0.2)] backdrop-blur-lg sm:p-5">
           {heldTickets && heldTickets.length > 0 && (
             <Button
               variant="outline"
@@ -1158,6 +1158,23 @@ function PosPage() {
           </div>
         </aside>
       </div>
+
+      {cart.some((line) => line.qty > 0) && (
+        <button
+          type="button"
+          onClick={() => document.getElementById("pos-cart")?.scrollIntoView({ behavior: "smooth" })}
+          className="fixed inset-x-3 bottom-[calc(0.75rem+env(safe-area-inset-bottom))] z-50 flex min-h-14 items-center justify-between rounded-2xl border border-[#D4A373]/60 bg-[#1A110D]/95 px-4 text-[#FAF0E6] shadow-[0_12px_40px_rgba(0,0,0,0.45)] backdrop-blur-lg sm:hidden"
+        >
+          <span className="text-sm font-semibold">
+            {cart.reduce((count, line) => count + (line.qty > 0 ? line.qty : 0), 0)} item
+            {cart.reduce((count, line) => count + (line.qty > 0 ? line.qty : 0), 0) === 1 ? "" : "s"}
+          </span>
+          <span className="font-mono text-base font-bold text-[#E9B988]">{peso(total)}</span>
+          <span className="rounded-xl bg-[#D4A373] px-3 py-2 text-xs font-bold text-[#1A120F]">
+            View order
+          </span>
+        </button>
+      )}
 
       <Dialog open={heldTicketsOpen} onOpenChange={setHeldTicketsOpen}>
         <DialogContent className="max-h-[85dvh] max-w-2xl overflow-y-auto rounded-[28px] border-[#4A3831] bg-[#1A110D] text-[#FAF0E6]">

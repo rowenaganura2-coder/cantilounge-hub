@@ -54,7 +54,7 @@ function SignupPage() {
         style={{ backgroundImage: "url('/cafe-interior.jpg')" }}
       />
       <div aria-hidden="true" className="absolute inset-0 bg-[#1A120F]/75" />
-      <div className="relative z-10 mx-auto flex min-h-screen max-w-md flex-col justify-center px-6 py-10">
+      <div className="relative z-10 mx-auto flex min-h-screen max-w-md flex-col justify-center px-4 py-6 sm:px-6 sm:py-10">
         <header className="mb-8 flex items-center gap-3">
           <div className="overflow-hidden rounded-xl bg-primary shadow-glow">
             <CafeLogo className="size-11 object-cover" />
