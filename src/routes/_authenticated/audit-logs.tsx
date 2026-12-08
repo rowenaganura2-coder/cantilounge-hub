@@ -247,7 +247,7 @@ function AuditLogsPage() {
   }
 
   return (
-    <div className="min-h-screen bg-[#120B09] p-4 text-[#FAF0E6] sm:p-6 lg:p-8">
+    <div className="min-h-screen bg-[#120B09] p-3 text-[#FAF0E6] sm:p-6 lg:p-8">
       <div className="mx-auto max-w-7xl">
         <header className="mb-6">
           <p className="text-xs font-semibold uppercase tracking-[0.2em] text-[#B85D19]">
@@ -267,12 +267,12 @@ function AuditLogsPage() {
                 records. Login credentials and external image files are not included.
               </p>
             </div>
-            <div className="flex shrink-0 flex-wrap gap-2">
+            <div className="flex w-full shrink-0 flex-col gap-2 sm:w-auto sm:flex-row">
               <Button
                 type="button"
                 disabled={backupBusy}
                 onClick={() => void downloadBackup()}
-                className="bg-[#B85D19] text-white hover:bg-[#A34F15]"
+                className="w-full bg-[#B85D19] text-white hover:bg-[#A34F15] sm:w-auto"
               >
                 <Download className="mr-2 size-4" />
                 Download backup
@@ -290,7 +290,7 @@ function AuditLogsPage() {
                 variant="outline"
                 disabled={backupBusy}
                 onClick={() => restoreInput.current?.click()}
-                className="border-[#4A3831] text-[#E9B988]"
+                className="w-full border-[#4A3831] text-[#E9B988] sm:w-auto"
               >
                 <Upload className="mr-2 size-4" />
                 {backupBusy ? "Working…" : "Restore backup"}
@@ -330,62 +330,120 @@ function AuditLogsPage() {
           ) : visibleLogs.length === 0 ? (
             <p className="p-5 text-sm text-[#C8B6A6]">No matching audit events.</p>
           ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full min-w-[980px] text-left text-sm">
-                <thead className="bg-[#251A15] text-xs uppercase tracking-wide text-[#C8B6A6]">
-                  <tr>
-                    <th className="p-3">Timestamp</th>
-                    <th className="p-3">Staff / role</th>
-                    <th className="p-3">Action</th>
-                    <th className="p-3">Target</th>
-                    <th className="p-3">Old → New</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {visibleLogs.map((entry) => (
-                    <tr key={entry.id} className="border-t border-[#3A251C] align-top">
-                      <td className="whitespace-nowrap p-3 font-mono text-xs text-[#C8B6A6]">
+            <>
+              <div className="space-y-3 p-3 sm:hidden">
+                {visibleLogs.map((entry) => (
+                  <article
+                    key={entry.id}
+                    className="space-y-3 rounded-xl border border-[#3A251C] bg-[#120B09]/70 p-3"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="rounded-full border border-[#B85D19]/40 bg-[#B85D19]/10 px-2.5 py-1 text-[10px] font-semibold text-[#E9B988]">
+                        {entry.action_type.replaceAll("_", " ")}
+                      </span>
+                      <time className="text-right font-mono text-[10px] text-[#C8B6A6]">
                         {new Date(entry.created_at).toLocaleString("en-PH", {
                           timeZone: "Asia/Manila",
                         })}
-                      </td>
-                      <td className="p-3">
-                        <div>{entry.actorName}</div>
-                        <div className="mt-1 text-[10px] uppercase tracking-wider text-[#A98D7D]">
-                          {entry.actor_role}
-                        </div>
-                      </td>
-                      <td className="p-3">
-                        <span className="rounded-full border border-[#B85D19]/40 bg-[#B85D19]/10 px-2.5 py-1 text-[10px] font-semibold text-[#E9B988]">
-                          {entry.action_type.replaceAll("_", " ")}
-                        </span>
-                      </td>
-                      <td className="p-3">
-                        <div>{entry.entity_label ?? entry.entity_type}</div>
-                        {entry.entity_id && (
-                          <div className="mt-1 font-mono text-[10px] text-[#A98D7D]">
-                            {entry.entity_id}
-                          </div>
-                        )}
-                      </td>
-                      <td className="max-w-[32rem] p-3 text-xs text-[#C8B6A6]">
-                        <details>
-                          <summary className="cursor-pointer text-[#E9B988]">View details</summary>
-                          <div className="mt-2 grid gap-2 md:grid-cols-2">
-                            <pre className="max-h-40 overflow-auto whitespace-pre-wrap break-all rounded bg-[#120B09] p-2">
-                              {JSON.stringify(entry.old_value, null, 2) ?? "—"}
-                            </pre>
-                            <pre className="max-h-40 overflow-auto whitespace-pre-wrap break-all rounded bg-[#120B09] p-2">
-                              {JSON.stringify(entry.new_value, null, 2) ?? "—"}
-                            </pre>
-                          </div>
-                        </details>
-                      </td>
+                      </time>
+                    </div>
+                    <div className="grid gap-2 text-sm">
+                      <div>
+                        <span className="text-xs text-[#A98D7D]">Staff / role</span>
+                        <p>
+                          {entry.actorName}{" "}
+                          <span className="text-xs text-[#A98D7D]">· {entry.actor_role}</span>
+                        </p>
+                      </div>
+                      <div>
+                        <span className="text-xs text-[#A98D7D]">Target</span>
+                        <p className="break-words">{entry.entity_label ?? entry.entity_type}</p>
+                      </div>
+                      {entry.entity_id && (
+                        <p className="break-all font-mono text-[10px] text-[#A98D7D]">
+                          {entry.entity_id}
+                        </p>
+                      )}
+                    </div>
+                    <details className="border-t border-[#3A251C] pt-2 text-xs">
+                      <summary className="cursor-pointer text-[#E9B988]">
+                        View change details
+                      </summary>
+                      <div className="mt-2 grid gap-2">
+                        <pre className="max-h-40 overflow-auto whitespace-pre-wrap break-all rounded bg-[#0B0706] p-2">
+                          <strong className="text-[#E9B988]">Old</strong>
+                          {"\n"}
+                          {JSON.stringify(entry.old_value, null, 2) ?? "—"}
+                        </pre>
+                        <pre className="max-h-40 overflow-auto whitespace-pre-wrap break-all rounded bg-[#0B0706] p-2">
+                          <strong className="text-[#E9B988]">New</strong>
+                          {"\n"}
+                          {JSON.stringify(entry.new_value, null, 2) ?? "—"}
+                        </pre>
+                      </div>
+                    </details>
+                  </article>
+                ))}
+              </div>
+              <div className="hidden overflow-x-auto overscroll-x-contain sm:block">
+                <table className="w-full min-w-[980px] text-left text-sm">
+                  <thead className="bg-[#251A15] text-xs uppercase tracking-wide text-[#C8B6A6]">
+                    <tr>
+                      <th className="p-3">Timestamp</th>
+                      <th className="p-3">Staff / role</th>
+                      <th className="p-3">Action</th>
+                      <th className="p-3">Target</th>
+                      <th className="p-3">Old → New</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+                  </thead>
+                  <tbody>
+                    {visibleLogs.map((entry) => (
+                      <tr key={entry.id} className="border-t border-[#3A251C] align-top">
+                        <td className="whitespace-nowrap p-3 font-mono text-xs text-[#C8B6A6]">
+                          {new Date(entry.created_at).toLocaleString("en-PH", {
+                            timeZone: "Asia/Manila",
+                          })}
+                        </td>
+                        <td className="p-3">
+                          <div>{entry.actorName}</div>
+                          <div className="mt-1 text-[10px] uppercase tracking-wider text-[#A98D7D]">
+                            {entry.actor_role}
+                          </div>
+                        </td>
+                        <td className="p-3">
+                          <span className="rounded-full border border-[#B85D19]/40 bg-[#B85D19]/10 px-2.5 py-1 text-[10px] font-semibold text-[#E9B988]">
+                            {entry.action_type.replaceAll("_", " ")}
+                          </span>
+                        </td>
+                        <td className="p-3">
+                          <div>{entry.entity_label ?? entry.entity_type}</div>
+                          {entry.entity_id && (
+                            <div className="mt-1 font-mono text-[10px] text-[#A98D7D]">
+                              {entry.entity_id}
+                            </div>
+                          )}
+                        </td>
+                        <td className="max-w-[32rem] p-3 text-xs text-[#C8B6A6]">
+                          <details>
+                            <summary className="cursor-pointer text-[#E9B988]">
+                              View details
+                            </summary>
+                            <div className="mt-2 grid gap-2 md:grid-cols-2">
+                              <pre className="max-h-40 overflow-auto whitespace-pre-wrap break-all rounded bg-[#120B09] p-2">
+                                {JSON.stringify(entry.old_value, null, 2) ?? "—"}
+                              </pre>
+                              <pre className="max-h-40 overflow-auto whitespace-pre-wrap break-all rounded bg-[#120B09] p-2">
+                                {JSON.stringify(entry.new_value, null, 2) ?? "—"}
+                              </pre>
+                            </div>
+                          </details>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </>
           )}
         </section>
       </div>

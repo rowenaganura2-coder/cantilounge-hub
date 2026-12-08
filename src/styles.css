@@ -134,15 +134,6 @@
 }
 
 @media (max-width: 639px) {
-  body {
-    overscroll-behavior-y: none;
-  }
-
-  button,
-  [role="button"] {
-    min-height: 44px;
-  }
-
   input,
   select,
   textarea {

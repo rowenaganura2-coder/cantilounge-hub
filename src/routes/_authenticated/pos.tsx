@@ -768,9 +768,9 @@ function PosPage() {
   };
 
   return (
-    <div className="relative h-[calc(100dvh-3rem-env(safe-area-inset-top))] min-h-0 overflow-hidden pb-16 bg-[url('/cafee.avif')] bg-cover bg-center bg-no-repeat text-[#FAF0E6] sm:h-dvh sm:pb-0">
+    <div className="relative min-h-[calc(100dvh-3rem)] overflow-visible pb-20 bg-[url('/cafee.avif')] bg-cover bg-center bg-no-repeat text-[#FAF0E6] sm:min-h-dvh lg:h-dvh lg:min-h-0 lg:overflow-hidden lg:pb-0">
       <div className="absolute inset-0 bg-[#160E0B]/85 backdrop-blur-[2px]" />
-      <div className="relative z-10 mx-auto grid h-full min-h-0 max-w-[1600px] grid-cols-1 content-start gap-4 overflow-y-auto p-3 sm:gap-6 sm:p-5 lg:grid-cols-[minmax(0,1fr)_380px] lg:content-stretch lg:overflow-hidden lg:p-6">
+      <div className="relative z-10 mx-auto grid min-h-[calc(100dvh-3rem)] max-w-[1600px] grid-cols-1 content-start gap-4 overflow-visible p-3 sm:min-h-dvh sm:gap-6 sm:p-5 lg:h-full lg:min-h-0 lg:grid-cols-[minmax(0,1fr)_380px] lg:content-stretch lg:overflow-hidden lg:p-6">
         <section className="flex min-h-0 flex-col rounded-[32px] border border-[#4A3831] bg-[#1E1512]/80 p-4 shadow-[0_30px_80px_rgba(0,0,0,0.28)] backdrop-blur-md sm:p-5 lg:p-6">
           <header className="mb-5 flex flex-col items-stretch gap-3 border-b border-[#4A3831]/70 pb-4 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
             <div className="flex min-w-0 items-center gap-3">
@@ -879,7 +879,7 @@ function PosPage() {
               <Loader2 className="animate-spin text-[#D4A373]" />
             </div>
           ) : (
-            <div className="scrollbar-espresso grid min-h-0 flex-1 auto-rows-max grid-cols-1 gap-3 overflow-y-auto overscroll-contain pb-6 pr-1 scroll-smooth sm:grid-cols-2 sm:gap-4 xl:grid-cols-3 2xl:grid-cols-4">
+            <div className="scrollbar-espresso grid min-h-0 flex-none auto-rows-max grid-cols-1 gap-3 overflow-visible pb-6 pr-1 scroll-smooth sm:grid-cols-2 sm:gap-4 xl:grid-cols-3 2xl:grid-cols-4 lg:min-h-0 lg:flex-1 lg:overflow-y-auto lg:overscroll-contain">
               {items.length === 0 && (
                 <p className="col-span-full mt-10 text-center text-sm text-[#C8B6A6]">
                   Nothing in this category can be made right now.
@@ -967,7 +967,10 @@ function PosPage() {
           )}
         </section>
 
-        <aside id="pos-cart" className="flex min-h-0 scroll-mt-16 flex-col rounded-[32px] border border-[#4A3831] bg-[#1A110D]/90 p-4 shadow-[0_26px_60px_rgba(0,0,0,0.2)] backdrop-blur-lg sm:p-5">
+        <aside
+          id="pos-cart"
+          className="flex min-h-0 scroll-mt-16 flex-col rounded-[32px] border border-[#4A3831] bg-[#1A110D]/90 p-4 shadow-[0_26px_60px_rgba(0,0,0,0.2)] backdrop-blur-lg sm:p-5"
+        >
           {heldTickets && heldTickets.length > 0 && (
             <Button
               variant="outline"
@@ -1011,7 +1014,7 @@ function PosPage() {
             </div>
           </div>
 
-          <div className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain py-4">
+          <div className="min-h-0 flex-none space-y-3 overflow-visible py-4 lg:min-h-0 lg:flex-1 lg:overflow-y-auto lg:overscroll-contain">
             {cart.length === 0 && (
               <div className="mt-6 flex min-h-[220px] flex-col items-center justify-center rounded-[24px] border border-dashed border-[#5A3E31] bg-[#261d1a]/70 p-6 text-center">
                 <div className="mb-4 grid size-14 place-items-center rounded-full bg-[#D4A373]/10 text-[#E9B988] ring-1 ring-[#D4A373]/25">
@@ -1162,12 +1165,16 @@ function PosPage() {
       {cart.some((line) => line.qty > 0) && (
         <button
           type="button"
-          onClick={() => document.getElementById("pos-cart")?.scrollIntoView({ behavior: "smooth" })}
+          onClick={() =>
+            document.getElementById("pos-cart")?.scrollIntoView({ behavior: "smooth" })
+          }
           className="fixed inset-x-3 bottom-[calc(0.75rem+env(safe-area-inset-bottom))] z-50 flex min-h-14 items-center justify-between rounded-2xl border border-[#D4A373]/60 bg-[#1A110D]/95 px-4 text-[#FAF0E6] shadow-[0_12px_40px_rgba(0,0,0,0.45)] backdrop-blur-lg sm:hidden"
         >
           <span className="text-sm font-semibold">
             {cart.reduce((count, line) => count + (line.qty > 0 ? line.qty : 0), 0)} item
-            {cart.reduce((count, line) => count + (line.qty > 0 ? line.qty : 0), 0) === 1 ? "" : "s"}
+            {cart.reduce((count, line) => count + (line.qty > 0 ? line.qty : 0), 0) === 1
+              ? ""
+              : "s"}
           </span>
           <span className="font-mono text-base font-bold text-[#E9B988]">{peso(total)}</span>
           <span className="rounded-xl bg-[#D4A373] px-3 py-2 text-xs font-bold text-[#1A120F]">
@@ -1185,10 +1192,7 @@ function PosPage() {
           </DialogHeader>
           <div className="space-y-3">
             {heldTickets?.map((ticket) => (
-              <div
-                key={ticket.id}
-                className="rounded-2xl border border-[#4A3831] bg-[#251A15] p-4"
-              >
+              <div key={ticket.id} className="rounded-2xl border border-[#4A3831] bg-[#251A15] p-4">
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div className="min-w-0">
                     <h3 className="font-semibold text-[#FAF0E6]">{ticket.label}</h3>
@@ -1201,24 +1205,16 @@ function PosPage() {
                       })}
                     </p>
                     <p className="mt-2 text-sm text-[#C8B6A6]">
-                      {ticket.cart
-                        .map((line) => `${line.qty}× ${line.item.name}`)
-                        .join(" · ")}
+                      {ticket.cart.map((line) => `${line.qty}× ${line.item.name}`).join(" · ")}
                     </p>
                     {ticket.customer && (
-                      <p className="mt-1 text-xs text-[#A8988A]">
-                        Customer: {ticket.customer}
-                      </p>
+                      <p className="mt-1 text-xs text-[#A8988A]">Customer: {ticket.customer}</p>
                     )}
                     {ticket.tableNumber && (
-                      <p className="mt-1 text-xs text-[#A8988A]">
-                        Table: {ticket.tableNumber}
-                      </p>
+                      <p className="mt-1 text-xs text-[#A8988A]">Table: {ticket.tableNumber}</p>
                     )}
                   </div>
-                  <strong className="font-mono text-lg text-[#E9B988]">
-                    {peso(ticket.total)}
-                  </strong>
+                  <strong className="font-mono text-lg text-[#E9B988]">{peso(ticket.total)}</strong>
                 </div>
                 <div className="mt-4 flex justify-end gap-2">
                   <Button

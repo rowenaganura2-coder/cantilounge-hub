@@ -121,10 +121,10 @@ function StaffPage() {
   };
 
   return (
-    <div className="p-6">
-      <div className="mb-6 flex items-center justify-between">
-        <h1 className="text-3xl">Staff &amp; Roles Management</h1>
-        <Button onClick={() => setOpen(true)}>
+    <div className="min-w-0 p-4 sm:p-6">
+      <div className="mb-6 flex flex-col items-stretch gap-4 sm:flex-row sm:items-center sm:justify-between">
+        <h1 className="text-2xl leading-tight sm:text-3xl">Staff &amp; Roles Management</h1>
+        <Button onClick={() => setOpen(true)} className="w-full sm:w-auto">
           <Plus />
           Add staff
         </Button>
@@ -133,7 +133,7 @@ function StaffPage() {
         {data?.map((s) => (
           <div
             key={s.id}
-            className={`rounded-2xl border bg-card p-5 ${s.is_active ? "" : "opacity-50"}`}
+            className={`rounded-2xl border bg-card p-4 sm:p-5 ${s.is_active ? "" : "opacity-50"}`}
           >
             <div className="flex items-start justify-between">
               <div className="flex items-center gap-3">
@@ -143,9 +143,7 @@ function StaffPage() {
                 <div>
                   <div className="font-semibold">{s.full_name}</div>
                   <div className="text-xs text-muted-foreground">{peso(s.hourly_rate)}/hr</div>
-                  {!s.is_active && (
-                    <div className="mt-1 text-xs text-amber-300">Inactive</div>
-                  )}
+                  {!s.is_active && <div className="mt-1 text-xs text-amber-300">Inactive</div>}
                 </div>
               </div>
               <Switch

@@ -86,9 +86,7 @@ function IncomeAnalyticsPage() {
     const today = manilaDateParts();
     const currentMonthStart = manilaMidnight(today.year, today.month, 1);
     const currentWeekStart = manilaMidnight(today.year, today.month, today.day);
-    const weekday = new Date(
-      Date.UTC(today.year, today.month - 1, today.day),
-    ).getUTCDay();
+    const weekday = new Date(Date.UTC(today.year, today.month - 1, today.day)).getUTCDay();
     const mondayOffset = (weekday + 6) % 7;
     currentWeekStart.setUTCDate(currentWeekStart.getUTCDate() - mondayOffset);
 
@@ -139,12 +137,8 @@ function IncomeAnalyticsPage() {
         : manilaMidnight(today.year, today.month, 1);
 
     if (interval === "week") {
-      const weekday = new Date(
-        Date.UTC(today.year, today.month - 1, today.day),
-      ).getUTCDay();
-      currentPeriodStart.setUTCDate(
-        currentPeriodStart.getUTCDate() - ((weekday + 6) % 7),
-      );
+      const weekday = new Date(Date.UTC(today.year, today.month - 1, today.day)).getUTCDay();
+      currentPeriodStart.setUTCDate(currentPeriodStart.getUTCDate() - ((weekday + 6) % 7));
     }
 
     return Array.from({ length: 12 }, (_, index): IncomePoint => {
@@ -187,7 +181,7 @@ function IncomeAnalyticsPage() {
   const intervalLabel = interval === "week" ? "week" : "month";
 
   return (
-    <div className="min-h-screen bg-[radial-gradient(circle_at_top,_rgba(212,163,115,0.13),_transparent_36%),#1A120F] p-4 text-[#FAF0E6] sm:p-6 lg:p-8">
+    <div className="min-h-screen bg-[radial-gradient(circle_at_top,_rgba(212,163,115,0.13),_transparent_36%),#1A120F] p-3 text-[#FAF0E6] sm:p-6 lg:p-8">
       <div className="mx-auto max-w-7xl">
         <header className="mb-7 flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
           <div>
@@ -195,12 +189,14 @@ function IncomeAnalyticsPage() {
               <TrendingUp className="size-4" />
               Admin overview
             </p>
-            <h1 className="font-display text-4xl text-[#FAF0E6] sm:text-5xl">Income Analytics</h1>
+            <h1 className="font-display text-3xl leading-tight text-[#FAF0E6] sm:text-5xl">
+              Income Analytics
+            </h1>
             <p className="mt-2 text-sm text-[#C8B6A6]">
               Average completed-order income per {interval}, in Philippine pesos.
             </p>
           </div>
-          <div className="flex w-fit items-center gap-1 rounded-xl border border-[#4A3831] bg-[#241712]/90 p-1">
+          <div className="flex w-fit max-w-full items-center gap-1 rounded-xl border border-[#4A3831] bg-[#241712]/90 p-1">
             {(["week", "month"] as const).map((value) => (
               <button
                 key={value}
@@ -228,12 +224,10 @@ function IncomeAnalyticsPage() {
           </div>
         )}
 
-        <section className="rounded-3xl border border-[#4A3831] bg-[#1D130E]/85 p-4 shadow-[0_24px_60px_rgba(0,0,0,0.2)] backdrop-blur-xl sm:p-6">
+        <section className="rounded-3xl border border-[#4A3831] bg-[#1D130E]/85 p-3 shadow-[0_24px_60px_rgba(0,0,0,0.2)] backdrop-blur-xl sm:p-6">
           <div className="mb-5 flex flex-col gap-1 sm:flex-row sm:items-end sm:justify-between">
             <div>
-              <h2 className="font-display text-2xl text-[#FAF0E6]">
-                Average income by {interval}
-              </h2>
+              <h2 className="font-display text-2xl text-[#FAF0E6]">Average income by {interval}</h2>
               <p className="mt-1 text-xs text-[#C8B6A6]">
                 Last 12 {interval}s · dashed line shows the average
               </p>
@@ -246,64 +240,66 @@ function IncomeAnalyticsPage() {
           </div>
 
           {isLoading ? (
-            <div className="grid h-[360px] place-items-center text-sm text-[#C8B6A6]">
+            <div className="grid h-[280px] place-items-center text-sm text-[#C8B6A6] sm:h-[360px]">
               Loading income data…
             </div>
           ) : (
-            <ResponsiveContainer width="100%" height={360}>
-              <AreaChart data={chartData} margin={{ top: 12, right: 16, bottom: 0, left: 4 }}>
-                <defs>
-                  <linearGradient id="incomeFill" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="0%" stopColor="#D4A373" stopOpacity={0.42} />
-                    <stop offset="95%" stopColor="#D4A373" stopOpacity={0.02} />
-                  </linearGradient>
-                </defs>
-                <CartesianGrid stroke="#4A3831" strokeDasharray="4 4" vertical={false} />
-                <XAxis
-                  dataKey="label"
-                  tick={{ fill: "#C8B6A6", fontSize: 11 }}
-                  axisLine={{ stroke: "#4A3831" }}
-                  tickLine={false}
-                  minTickGap={18}
-                />
-                <YAxis
-                  tickFormatter={(value: number) => `₱${Number(value).toLocaleString()}`}
-                  tick={{ fill: "#C8B6A6", fontSize: 11 }}
-                  axisLine={false}
-                  tickLine={false}
-                  width={86}
-                />
-                <Tooltip
-                  contentStyle={{
-                    background: "#1D130E",
-                    border: "1px solid #4A3831",
-                    borderRadius: 12,
-                    color: "#FAF0E6",
-                  }}
-                  formatter={(value) => [peso(Number(value)), `Income / ${intervalLabel}`]}
-                  labelStyle={{ color: "#D4A373" }}
-                />
-                <ReferenceLine
-                  y={average}
-                  stroke="#10B981"
-                  strokeDasharray="5 5"
-                  label={{
-                    value: `Avg ${peso(average)}`,
-                    fill: "#6EE7B7",
-                    fontSize: 11,
-                    position: "insideTopRight",
-                  }}
-                />
-                <Area
-                  type="monotone"
-                  dataKey="income"
-                  stroke="#D4A373"
-                  strokeWidth={3}
-                  fill="url(#incomeFill)"
-                  activeDot={{ r: 5, fill: "#E9B988", stroke: "#1A120F", strokeWidth: 2 }}
-                />
-              </AreaChart>
-            </ResponsiveContainer>
+            <div className="h-[280px] sm:h-[360px]">
+              <ResponsiveContainer width="100%" height="100%">
+                <AreaChart data={chartData} margin={{ top: 12, right: 16, bottom: 0, left: 4 }}>
+                  <defs>
+                    <linearGradient id="incomeFill" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="0%" stopColor="#D4A373" stopOpacity={0.42} />
+                      <stop offset="95%" stopColor="#D4A373" stopOpacity={0.02} />
+                    </linearGradient>
+                  </defs>
+                  <CartesianGrid stroke="#4A3831" strokeDasharray="4 4" vertical={false} />
+                  <XAxis
+                    dataKey="label"
+                    tick={{ fill: "#C8B6A6", fontSize: 11 }}
+                    axisLine={{ stroke: "#4A3831" }}
+                    tickLine={false}
+                    minTickGap={18}
+                  />
+                  <YAxis
+                    tickFormatter={(value: number) => `₱${Number(value).toLocaleString()}`}
+                    tick={{ fill: "#C8B6A6", fontSize: 11 }}
+                    axisLine={false}
+                    tickLine={false}
+                    width={86}
+                  />
+                  <Tooltip
+                    contentStyle={{
+                      background: "#1D130E",
+                      border: "1px solid #4A3831",
+                      borderRadius: 12,
+                      color: "#FAF0E6",
+                    }}
+                    formatter={(value) => [peso(Number(value)), `Income / ${intervalLabel}`]}
+                    labelStyle={{ color: "#D4A373" }}
+                  />
+                  <ReferenceLine
+                    y={average}
+                    stroke="#10B981"
+                    strokeDasharray="5 5"
+                    label={{
+                      value: `Avg ${peso(average)}`,
+                      fill: "#6EE7B7",
+                      fontSize: 11,
+                      position: "insideTopRight",
+                    }}
+                  />
+                  <Area
+                    type="monotone"
+                    dataKey="income"
+                    stroke="#D4A373"
+                    strokeWidth={3}
+                    fill="url(#incomeFill)"
+                    activeDot={{ r: 5, fill: "#E9B988", stroke: "#1A120F", strokeWidth: 2 }}
+                  />
+                </AreaChart>
+              </ResponsiveContainer>
+            </div>
           )}
         </section>
         <p className="mt-4 text-xs text-[#8B7367]">
