@@ -23,6 +23,12 @@ import { enqueueOrder, useSync } from "@/lib/sync";
 import { peso } from "@/lib/staff-auth";
 import { sendLowStockAlerts, sendVoidAlert } from "@/lib/notification.functions";
 import { requireRouteRoles } from "@/lib/route-access";
+import {
+  clearPosDraft,
+  notifyPosDraftUpdated,
+  POS_DRAFT_KEY,
+  POS_FOCUS_ORDER_KEY,
+} from "@/lib/pos-draft";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { CafeLogo } from "@/components/cafe-logo";
@@ -74,6 +80,15 @@ type HeldTicket = {
   customer: string;
   tableNumber: string;
   total: number;
+};
+type PosDraft = {
+  cart: CartLine[];
+  orderType: "DINE_IN" | "TAKEOUT" | "ADVANCE";
+  discount: keyof typeof DISCOUNTS;
+  customer: string;
+  tableNumber: string;
+  resumedOrderId: string | null;
+  resumedOrderNumber: number | null;
 };
 type ReceiptData = {
   orderNumber: number | null;
@@ -149,6 +164,41 @@ function isHeldTicket(value: unknown): value is HeldTicket {
     typeof value["total"] === "number" &&
     Number.isFinite(value["total"])
   );
+}
+
+function isDraftCartLine(value: unknown): value is CartLine {
+  if (!isRecord(value) || typeof value["qty"] !== "number" || value["qty"] < 0) return false;
+  return value["qty"] === 0 ? isCartLine({ ...value, qty: 1 }) : isCartLine(value);
+}
+
+function isPosDraft(value: unknown): value is PosDraft {
+  return (
+    isRecord(value) &&
+    Array.isArray(value["cart"]) &&
+    value["cart"].every(isDraftCartLine) &&
+    ["DINE_IN", "TAKEOUT", "ADVANCE"].includes(String(value["orderType"])) &&
+    ["NONE", "STUDENT", "SENIOR"].includes(String(value["discount"])) &&
+    typeof value["customer"] === "string" &&
+    typeof value["tableNumber"] === "string" &&
+    (value["resumedOrderId"] === null || typeof value["resumedOrderId"] === "string") &&
+    (value["resumedOrderNumber"] === null || typeof value["resumedOrderNumber"] === "number")
+  );
+}
+
+function readPosDraft(): PosDraft | null {
+  if (typeof window === "undefined" || sessionStorage.getItem("cantilounge:resume-order")) {
+    return null;
+  }
+  try {
+    const serialized = window.sessionStorage.getItem(POS_DRAFT_KEY);
+    if (!serialized) return null;
+    const parsed: unknown = JSON.parse(serialized);
+    if (!isPosDraft(parsed)) throw new Error("Saved active order has an invalid format.");
+    return parsed;
+  } catch (error) {
+    console.error("Could not restore the active order draft.", error);
+    return null;
+  }
 }
 
 function readHeldTickets(): HeldTicket[] {
@@ -259,19 +309,28 @@ function PosPage() {
   const canManageAvailability = isAdmin || staff.roles.includes("MANAGER");
   const online = useSync((s) => s.online);
   const { data, isLoading } = useQuery({ queryKey: ["menu"], queryFn: fetchMenu });
+  const [initialDraft] = useState<PosDraft | null>(() => readPosDraft());
   const [cat, setCat] = useState<string | null>(null);
-  const [cart, setCart] = useState<CartLine[]>([]);
-  const [orderType, setOrderType] = useState<"DINE_IN" | "TAKEOUT" | "ADVANCE">("DINE_IN");
-  const [discount, setDiscount] = useState<keyof typeof DISCOUNTS>("NONE");
-  const [customer, setCustomer] = useState("");
-  const [tableNumber, setTableNumber] = useState("");
+  const [cart, setCart] = useState<CartLine[]>(() => initialDraft?.cart ?? []);
+  const [orderType, setOrderType] = useState<"DINE_IN" | "TAKEOUT" | "ADVANCE">(
+    () => initialDraft?.orderType ?? "DINE_IN",
+  );
+  const [discount, setDiscount] = useState<keyof typeof DISCOUNTS>(
+    () => initialDraft?.discount ?? "NONE",
+  );
+  const [customer, setCustomer] = useState(() => initialDraft?.customer ?? "");
+  const [tableNumber, setTableNumber] = useState(() => initialDraft?.tableNumber ?? "");
   const [receipt, setReceipt] = useState<ReceiptData | null>(null);
   const [paymentMethod, setPaymentMethod] = useState<"CASH" | "GCASH">("CASH");
   const [cashReceived, setCashReceived] = useState("");
   const [paymentReference, setPaymentReference] = useState("");
   const [checkoutOpen, setCheckoutOpen] = useState(false);
-  const [resumedOrderId, setResumedOrderId] = useState<string | null>(null);
-  const [resumedOrderNumber, setResumedOrderNumber] = useState<number | null>(null);
+  const [resumedOrderId, setResumedOrderId] = useState<string | null>(
+    () => initialDraft?.resumedOrderId ?? null,
+  );
+  const [resumedOrderNumber, setResumedOrderNumber] = useState<number | null>(
+    () => initialDraft?.resumedOrderNumber ?? null,
+  );
   const [heldTickets, setHeldTickets] = useState<HeldTicket[] | null>(null);
   const [heldTicketsOpen, setHeldTicketsOpen] = useState(false);
   const [modFor, setModFor] = useState<CachedMenuItem | null>(null);
@@ -281,6 +340,15 @@ function PosPage() {
   const [showAll, setShowAll] = useState(false);
   const [photoEditorOpen, setPhotoEditorOpen] = useState(false);
   const [menuManagerOpen, setMenuManagerOpen] = useState(false);
+
+  useEffect(() => {
+    if (sessionStorage.getItem(POS_FOCUS_ORDER_KEY) !== "true") return;
+    sessionStorage.removeItem(POS_FOCUS_ORDER_KEY);
+    const frame = requestAnimationFrame(() => {
+      document.getElementById("pos-cart")?.scrollIntoView({ behavior: "smooth", block: "start" });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, []);
 
   useEffect(() => {
     try {
@@ -387,6 +455,31 @@ function PosPage() {
   const disc = Math.round(subtotal * DISCOUNTS[discount] * 100) / 100;
   const total = subtotal - disc;
   const cashAmount = Number(cashReceived || total);
+
+  useEffect(() => {
+    const itemCount = cart.reduce((count, line) => count + Math.max(0, line.qty), 0);
+    if (itemCount === 0 && !resumedOrderId) {
+      clearPosDraft();
+      return;
+    }
+    const draft: PosDraft & { summary: { itemCount: number; total: number } } = {
+      cart,
+      orderType,
+      discount,
+      customer,
+      tableNumber,
+      resumedOrderId,
+      resumedOrderNumber,
+      summary: { itemCount, total },
+    };
+    try {
+      sessionStorage.setItem(POS_DRAFT_KEY, JSON.stringify(draft));
+      notifyPosDraftUpdated();
+    } catch (error) {
+      console.error("Could not save the active order draft.", error);
+      toast.error("The active order could not be saved while you switch features.");
+    }
+  }, [cart, customer, discount, orderType, resumedOrderId, resumedOrderNumber, tableNumber, total]);
 
   const addLine = (item: CachedMenuItem, modifiers: Modifiers | null) => {
     const modPrice = modifiers?.milk === "oat" ? OAT_UPCHARGE : 0;
@@ -859,14 +952,14 @@ function PosPage() {
             </div>
           </div>
 
-          <div className="scrollbar-none -mx-4 mb-5 flex gap-2 overflow-x-auto px-4 pb-1 sm:mx-0 sm:px-0">
+          <div className="scrollbar-none -mx-4 mb-5 flex snap-x gap-2 overflow-x-auto overscroll-x-contain px-4 pb-1 scroll-smooth touch-pan-x sm:mx-0 sm:px-0">
             {data?.categories.map((c) => {
               const n = data.menu.filter((m) => m.category_id === c.id && canMake(m)).length;
               return (
                 <button
                   key={c.id}
                   onClick={() => setCat(c.id)}
-                  className={`whitespace-nowrap rounded-full border px-4 py-2 text-sm font-medium transition ${activeCat === c.id ? "border-[#D4A373] bg-[#D4A373] text-[#1A120F] shadow-sm" : "border-[#4A3831] bg-[#2A1F1B] text-[#C8B6A6] hover:border-[#D4A373] hover:text-[#FAF0E6]"}`}
+                  className={`shrink-0 snap-start whitespace-nowrap rounded-full border px-4 py-2 text-sm font-medium transition ${activeCat === c.id ? "border-[#D4A373] bg-[#D4A373] text-[#1A120F] shadow-sm" : "border-[#4A3831] bg-[#2A1F1B] text-[#C8B6A6] hover:border-[#D4A373] hover:text-[#FAF0E6]"}`}
                 >
                   {c.name} <span className="ml-1 font-mono text-[10px] opacity-80">{n}</span>
                 </button>

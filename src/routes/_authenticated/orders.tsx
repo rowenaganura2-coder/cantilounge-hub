@@ -347,10 +347,7 @@ function OrderHistoryPage({ staffMode = false }: { staffMode?: boolean }) {
     },
   });
   const orders = orderData ?? EMPTY_ORDERS;
-  const {
-    data: settledOrderData,
-    isLoading: settledOrdersLoading,
-  } = useQuery({
+  const { data: settledOrderData, isLoading: settledOrdersLoading } = useQuery({
     queryKey: ["order-history-settled-orders", selectedDay],
     enabled: !staffMode,
     queryFn: async () => {
@@ -365,10 +362,7 @@ function OrderHistoryPage({ staffMode = false }: { staffMode?: boolean }) {
       return data ?? [];
     },
   });
-  const {
-    data: dailyAuditEvents,
-    isLoading: dailyAuditLoading,
-  } = useQuery({
+  const { data: dailyAuditEvents, isLoading: dailyAuditLoading } = useQuery({
     queryKey: ["order-history-daily-events", selectedDay],
     enabled: canViewOrderAudit,
     queryFn: async () => {
@@ -387,10 +381,7 @@ function OrderHistoryPage({ staffMode = false }: { staffMode?: boolean }) {
     () => [...new Set((dailyAuditEvents ?? []).map((event) => event.order_id))],
     [dailyAuditEvents],
   );
-  const {
-    data: dailyActivityOrders,
-    isLoading: dailyActivityOrdersLoading,
-  } = useQuery({
+  const { data: dailyActivityOrders, isLoading: dailyActivityOrdersLoading } = useQuery({
     queryKey: ["order-history-daily-activity-orders", dailyAuditOrderIds.join(",")],
     enabled: dailyAuditOrderIds.length > 0,
     queryFn: async () => {
@@ -718,105 +709,105 @@ function OrderHistoryPage({ staffMode = false }: { staffMode?: boolean }) {
         </header>
 
         {!staffMode && (
-        <section className="mb-6 space-y-4">
-          <div className="flex flex-wrap items-end justify-between gap-3">
-            <div>
-              <h2 className="font-display text-2xl text-[#FAF0E6]">Daily sales summary</h2>
-              <p className="mt-1 text-xs text-[#A98D7D]">Day boundary uses Asia/Manila time.</p>
-            </div>
-            <div className="flex flex-wrap items-end gap-3">
-              <label className="space-y-1 text-xs text-[#C8B6A6]">
-                <span className="block uppercase tracking-[0.14em]">Sales date</span>
-                <input
-                  type="date"
-                  value={selectedDay}
-                  onChange={(event) => setSelectedDay(event.target.value || currentManilaDay())}
-                  className="h-10 rounded-lg border border-[#4A3831] bg-[#1C120E] px-3 text-sm text-[#FAF0E6] [color-scheme:dark]"
-                />
-              </label>
-              {staff.roles.some((role) => role === "OWNER" || role === "ADMIN") && (
-                <Button
-                  type="button"
-                  disabled={sendingReport}
-                  onClick={() => void sendReport()}
-                  className="h-10 bg-[#B85D19] text-white hover:bg-[#A34F15]"
-                >
-                  {sendingReport ? "Sending…" : "Send Daily Report"}
-                </Button>
-              )}
-            </div>
-          </div>
-          {dailyAuditLoading || dailyActivityOrdersLoading || settledOrdersLoading ? (
-            <p className="text-sm text-[#C8B6A6]">Calculating daily totals…</p>
-          ) : (
-            <>
-              <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
-                {[
-                  { label: "Gross sales collected", value: peso(dailySummary.gross) },
-                  { label: "Orders completed", value: `${dailySummary.paidCount} orders` },
-                  { label: "Cash collected", value: peso(dailySummary.cash) },
-                  { label: "GCash collected", value: peso(dailySummary.gcash) },
-                  { label: "Discounts given", value: peso(dailySummary.discounts) },
-                ].map((metric) => (
-                  <div
-                    key={metric.label}
-                    className="rounded-2xl border border-[#3A261D] bg-[#1C120E]/90 p-4"
+          <section className="mb-6 space-y-4">
+            <div className="flex flex-wrap items-end justify-between gap-3">
+              <div>
+                <h2 className="font-display text-2xl text-[#FAF0E6]">Daily sales summary</h2>
+                <p className="mt-1 text-xs text-[#A98D7D]">Day boundary uses Asia/Manila time.</p>
+              </div>
+              <div className="flex flex-wrap items-end gap-3">
+                <label className="space-y-1 text-xs text-[#C8B6A6]">
+                  <span className="block uppercase tracking-[0.14em]">Sales date</span>
+                  <input
+                    type="date"
+                    value={selectedDay}
+                    onChange={(event) => setSelectedDay(event.target.value || currentManilaDay())}
+                    className="h-10 rounded-lg border border-[#4A3831] bg-[#1C120E] px-3 text-sm text-[#FAF0E6] [color-scheme:dark]"
+                  />
+                </label>
+                {staff.roles.some((role) => role === "OWNER" || role === "ADMIN") && (
+                  <Button
+                    type="button"
+                    disabled={sendingReport}
+                    onClick={() => void sendReport()}
+                    className="h-10 bg-[#B85D19] text-white hover:bg-[#A34F15]"
                   >
+                    {sendingReport ? "Sending…" : "Send Daily Report"}
+                  </Button>
+                )}
+              </div>
+            </div>
+            {dailyAuditLoading || dailyActivityOrdersLoading || settledOrdersLoading ? (
+              <p className="text-sm text-[#C8B6A6]">Calculating daily totals…</p>
+            ) : (
+              <>
+                <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
+                  {[
+                    { label: "Gross sales collected", value: peso(dailySummary.gross) },
+                    { label: "Orders completed", value: `${dailySummary.paidCount} orders` },
+                    { label: "Cash collected", value: peso(dailySummary.cash) },
+                    { label: "GCash collected", value: peso(dailySummary.gcash) },
+                    { label: "Discounts given", value: peso(dailySummary.discounts) },
+                  ].map((metric) => (
+                    <div
+                      key={metric.label}
+                      className="rounded-2xl border border-[#3A261D] bg-[#1C120E]/90 p-4"
+                    >
+                      <p className="text-[10px] uppercase tracking-[0.15em] text-[#A98D7D]">
+                        {metric.label}
+                      </p>
+                      <p className="mt-2 font-mono text-xl font-semibold text-[#E9B988]">
+                        {metric.value}
+                      </p>
+                    </div>
+                  ))}
+                </div>
+                <div className="grid gap-3 lg:grid-cols-[minmax(0,1fr)_2fr]">
+                  <div className="rounded-2xl border border-rose-400/20 bg-[#1C120E] p-4">
                     <p className="text-[10px] uppercase tracking-[0.15em] text-[#A98D7D]">
-                      {metric.label}
+                      Voided / cancelled
                     </p>
-                    <p className="mt-2 font-mono text-xl font-semibold text-[#E9B988]">
-                      {metric.value}
+                    <p className="mt-2 font-mono text-xl font-semibold text-rose-200">
+                      {dailySummary.voidedCount} orders · {peso(dailySummary.voidedValue)}
                     </p>
                   </div>
-                ))}
-              </div>
-              <div className="grid gap-3 lg:grid-cols-[minmax(0,1fr)_2fr]">
-                <div className="rounded-2xl border border-rose-400/20 bg-[#1C120E] p-4">
-                  <p className="text-[10px] uppercase tracking-[0.15em] text-[#A98D7D]">
-                    Voided / cancelled
-                  </p>
-                  <p className="mt-2 font-mono text-xl font-semibold text-rose-200">
-                    {dailySummary.voidedCount} orders · {peso(dailySummary.voidedValue)}
-                  </p>
+                  <div className="rounded-2xl border border-[#3A261D] bg-[#1C120E]/90 p-4">
+                    <h3 className="text-[10px] uppercase tracking-[0.15em] text-[#A98D7D]">
+                      Cashier shift totals
+                    </h3>
+                    {cashiersError && (
+                      <p role="alert" className="mt-2 text-xs text-rose-200">
+                        Cashier names could not be loaded; totals are still grouped by staff ID.
+                      </p>
+                    )}
+                    {shiftTotals.length ? (
+                      <div className="mt-3 grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
+                        {shiftTotals.map((shift) => (
+                          <div
+                            key={shift.cashierId}
+                            className="rounded-xl border border-[#442E24] bg-[#120B09]/50 p-3 text-sm"
+                          >
+                            <p className="truncate font-semibold text-[#FAF0E6]">
+                              {cashierNameById.get(shift.cashierId) ?? "Staff member"}
+                            </p>
+                            <p className="mt-1 font-mono text-[#E9B988]">{peso(shift.sales)}</p>
+                            <p className="mt-1 text-xs text-[#A98D7D]">
+                              {shift.count} paid · {shift.voidCount} voided
+                              {shift.voidCount ? ` · ${peso(shift.voidValue)} voided` : ""}
+                            </p>
+                          </div>
+                        ))}
+                      </div>
+                    ) : (
+                      <p className="mt-3 text-sm text-[#A98D7D]">
+                        No cashier activity for this date.
+                      </p>
+                    )}
+                  </div>
                 </div>
-                <div className="rounded-2xl border border-[#3A261D] bg-[#1C120E]/90 p-4">
-                  <h3 className="text-[10px] uppercase tracking-[0.15em] text-[#A98D7D]">
-                    Cashier shift totals
-                  </h3>
-                  {cashiersError && (
-                    <p role="alert" className="mt-2 text-xs text-rose-200">
-                      Cashier names could not be loaded; totals are still grouped by staff ID.
-                    </p>
-                  )}
-                  {shiftTotals.length ? (
-                    <div className="mt-3 grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
-                      {shiftTotals.map((shift) => (
-                        <div
-                          key={shift.cashierId}
-                          className="rounded-xl border border-[#442E24] bg-[#120B09]/50 p-3 text-sm"
-                        >
-                          <p className="truncate font-semibold text-[#FAF0E6]">
-                            {cashierNameById.get(shift.cashierId) ?? "Staff member"}
-                          </p>
-                          <p className="mt-1 font-mono text-[#E9B988]">{peso(shift.sales)}</p>
-                          <p className="mt-1 text-xs text-[#A98D7D]">
-                            {shift.count} paid · {shift.voidCount} voided
-                            {shift.voidCount ? ` · ${peso(shift.voidValue)} voided` : ""}
-                          </p>
-                        </div>
-                      ))}
-                    </div>
-                  ) : (
-                    <p className="mt-3 text-sm text-[#A98D7D]">
-                      No cashier activity for this date.
-                    </p>
-                  )}
-                </div>
-              </div>
-            </>
-          )}
-        </section>
+              </>
+            )}
+          </section>
         )}
 
         <section className="overflow-hidden rounded-3xl border border-[#4A3831] bg-[#1D130E]/85 shadow-[0_24px_60px_rgba(0,0,0,0.2)] backdrop-blur-xl">
@@ -844,12 +835,20 @@ function OrderHistoryPage({ staffMode = false }: { staffMode?: boolean }) {
             <p role="alert" className="p-6 text-sm text-rose-200">
               Could not load order history. Please try again.
             </p>
-          ) : isLoading ||
-            (!staffMode && (dailyAuditLoading || dailyActivityOrdersLoading)) ? (
+          ) : isLoading || (!staffMode && (dailyAuditLoading || dailyActivityOrdersLoading)) ? (
             <p className="p-6 text-sm text-[#C8B6A6]">Loading previous orders…</p>
           ) : visibleOrders.length ? (
-            <div className="overflow-x-auto">
-              <table className="w-full min-w-[1050px] text-left text-sm">
+            <div
+              role="region"
+              aria-label="Orders table. Swipe horizontally to see all columns."
+              tabIndex={0}
+              className="block w-full min-w-0 max-w-full overflow-x-auto overscroll-x-contain touch-pan-x"
+              style={{ WebkitOverflowScrolling: "touch" }}
+            >
+              <p className="px-4 pt-3 text-xs text-[#A98D7D] sm:hidden">
+                Swipe left or right to see all order details.
+              </p>
+              <table className="w-max min-w-[1050px] text-left text-sm">
                 <thead className="bg-[#241712]/80 text-[10px] uppercase tracking-[0.16em] text-[#C8B6A6]">
                   <tr>
                     <th className="px-5 py-3 font-semibold">Order</th>
@@ -1077,70 +1076,70 @@ function OrderHistoryPage({ staffMode = false }: { staffMode?: boolean }) {
               {canManageOpenOrders &&
                 selectedOrder.status !== "CANCELLED" &&
                 !selectedOrder.settled_at && (
-                <div className="grid grid-cols-2 gap-2 border-t border-[#442E24] pt-3">
-                  <Button
-                    variant="outline"
-                    onClick={() => {
-                      sessionStorage.setItem("cantilounge:resume-order", selectedOrder.id);
-                      setSelectedOrder(null);
-                      void navigate({ to: "/pos" });
-                    }}
-                    className="border-[#D4A373]/40 text-[#E9B988] hover:bg-[#342218]"
-                  >
-                    Add Items / Resume
-                  </Button>
-                  <Button
-                    onClick={() => setEditingOrder(selectedOrder)}
-                    variant="outline"
-                    className="border-[#4A3831] text-[#C8B6A6]"
-                  >
-                    Edit Order
-                  </Button>
-                  <Button
-                    variant="outline"
-                    onClick={() => setVoidingOrder(selectedOrder)}
-                    className="border-rose-400/40 text-rose-200 hover:bg-rose-950/40"
-                  >
-                    Void Ticket
-                  </Button>
-                </div>
-              )}
+                  <div className="grid grid-cols-2 gap-2 border-t border-[#442E24] pt-3">
+                    <Button
+                      variant="outline"
+                      onClick={() => {
+                        sessionStorage.setItem("cantilounge:resume-order", selectedOrder.id);
+                        setSelectedOrder(null);
+                        void navigate({ to: "/pos" });
+                      }}
+                      className="border-[#D4A373]/40 text-[#E9B988] hover:bg-[#342218]"
+                    >
+                      Add Items / Resume
+                    </Button>
+                    <Button
+                      onClick={() => setEditingOrder(selectedOrder)}
+                      variant="outline"
+                      className="border-[#4A3831] text-[#C8B6A6]"
+                    >
+                      Edit Order
+                    </Button>
+                    <Button
+                      variant="outline"
+                      onClick={() => setVoidingOrder(selectedOrder)}
+                      className="border-rose-400/40 text-rose-200 hover:bg-rose-950/40"
+                    >
+                      Void Ticket
+                    </Button>
+                  </div>
+                )}
               {canViewOrderAudit && (
                 <div className="border-t border-[#442E24] pt-3">
-                <h3 className="mb-2 text-sm font-semibold text-[#D4A373]">Ticket audit</h3>
-                {auditLoading ? (
-                  <p className="text-xs text-[#C8B6A6]">Loading audit history…</p>
-                ) : auditError ? (
-                  <p role="alert" className="text-xs text-rose-200">
-                    Could not load audit history.
-                  </p>
-                ) : auditLogs?.length ? (
-                  <ul className="space-y-2">
-                    {auditLogs.map((entry) => (
-                      <li
-                        key={entry.id}
-                        className="rounded-lg border border-[#442E24] bg-[#120B09]/50 p-2 text-xs"
-                      >
-                        <div className="flex justify-between gap-2">
-                          <span className="font-semibold text-[#E9B988]">{entry.action}</span>
-                          <time className="text-[#A98D7D]">
-                            {new Intl.DateTimeFormat("en-PH", {
-                              timeZone: "Asia/Manila",
-                              dateStyle: "medium",
-                              timeStyle: "short",
-                            }).format(new Date(entry.created_at))}
-                          </time>
-                        </div>
-                        <p className="mt-1 break-all text-[#C8B6A6]">
-                          Employee {entry.employee_id}
-                          {entry.reason ? ` · ${entry.reason}` : ""}
-                        </p>
-                      </li>
-                    ))}
-                  </ul>
-                ) : (
-                  <p className="text-xs text-[#A98D7D]">No modifications recorded.</p>
-                )}
+                  <h3 className="mb-2 text-sm font-semibold text-[#D4A373]">Ticket audit</h3>
+                  {auditLoading ? (
+                    <p className="text-xs text-[#C8B6A6]">Loading audit history…</p>
+                  ) : auditError ? (
+                    <p role="alert" className="text-xs text-rose-200">
+                      Could not load audit history.
+                    </p>
+                  ) : auditLogs?.length ? (
+                    <ul className="space-y-2">
+                      {auditLogs.map((entry) => (
+                        <li
+                          key={entry.id}
+                          className="rounded-lg border border-[#442E24] bg-[#120B09]/50 p-2 text-xs"
+                        >
+                          <div className="flex justify-between gap-2">
+                            <span className="font-semibold text-[#E9B988]">{entry.action}</span>
+                            <time className="text-[#A98D7D]">
+                              {new Intl.DateTimeFormat("en-PH", {
+                                timeZone: "Asia/Manila",
+                                dateStyle: "medium",
+                                timeStyle: "short",
+                              }).format(new Date(entry.created_at))}
+                            </time>
+                          </div>
+                          <p className="mt-1 break-all text-[#C8B6A6]">
+                            Employee {entry.employee_id}
+                            {entry.reason ? ` · ${entry.reason}` : ""}
+                          </p>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <p className="text-xs text-[#A98D7D]">No modifications recorded.</p>
+                  )}
                 </div>
               )}
             </div>

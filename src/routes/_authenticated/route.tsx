@@ -1,4 +1,11 @@
-import { createFileRoute, Outlet, redirect, Link, useNavigate } from "@tanstack/react-router";
+import {
+  createFileRoute,
+  Outlet,
+  redirect,
+  Link,
+  useNavigate,
+  useRouterState,
+} from "@tanstack/react-router";
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import {
@@ -19,7 +26,13 @@ import {
 import { signOutStaff } from "@/integrations/mysql/auth.functions";
 import { loadStaffSession, clearStaffSessionCache } from "@/lib/session";
 import { startSyncListeners, useSync } from "@/lib/sync";
-import { hasAny, type Role } from "@/lib/staff-auth";
+import { hasAny, peso, type Role } from "@/lib/staff-auth";
+import {
+  clearPosDraft,
+  POS_DRAFT_UPDATED_EVENT,
+  POS_FOCUS_ORDER_KEY,
+  readActiveOrderSummary,
+} from "@/lib/pos-draft";
 import { CafeLogo } from "@/components/cafe-logo";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
@@ -64,10 +77,7 @@ const NAV: {
   },
 ];
 
-function navigationLabel(
-  item: (typeof NAV)[number],
-  roles: Role[],
-) {
+function navigationLabel(item: (typeof NAV)[number], roles: Role[]) {
   if (
     item.to === "/inventory" &&
     !roles.some((role) => role === "OWNER" || role === "ADMIN" || role === "MANAGER")
@@ -80,13 +90,21 @@ function navigationLabel(
 function Shell() {
   const { staff } = Route.useRouteContext();
   const navigate = useNavigate();
+  const pathname = useRouterState({ select: (state) => state.location.pathname });
   const qc = useQueryClient();
   const { online, pending, syncing, flush } = useSync();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [activeOrder, setActiveOrder] = useState(readActiveOrderSummary);
 
   useEffect(() => startSyncListeners(), []);
+  useEffect(() => {
+    const refreshActiveOrder = () => setActiveOrder(readActiveOrderSummary());
+    window.addEventListener(POS_DRAFT_UPDATED_EVENT, refreshActiveOrder);
+    return () => window.removeEventListener(POS_DRAFT_UPDATED_EVENT, refreshActiveOrder);
+  }, []);
 
   const signOut = async () => {
+    clearPosDraft();
     await qc.cancelQueries();
     qc.clear();
     clearStaffSessionCache();
@@ -214,9 +232,32 @@ function Shell() {
           </button>
         </div>
       </aside>
-      <main className="min-w-0 flex-1">
+      <main
+        className={`min-w-0 flex-1 ${activeOrder && pathname !== "/pos" ? "pb-20 sm:pb-0" : ""}`}
+      >
         <Outlet />
       </main>
+      {activeOrder && pathname !== "/pos" && (
+        <button
+          type="button"
+          onClick={() => {
+            sessionStorage.setItem(POS_FOCUS_ORDER_KEY, "true");
+            navigate({ to: "/pos" });
+          }}
+          className="fixed inset-x-3 bottom-[calc(0.75rem+env(safe-area-inset-bottom))] z-50 flex min-h-14 items-center justify-between rounded-2xl border border-[#D4A373]/60 bg-[#1A110D]/95 px-4 text-[#FAF0E6] shadow-[0_12px_40px_rgba(0,0,0,0.45)] backdrop-blur-lg sm:hidden"
+          aria-label={`Return to order with ${activeOrder.itemCount} items, ${peso(activeOrder.total)}`}
+        >
+          <span className="text-sm font-semibold">
+            {activeOrder.itemCount} item{activeOrder.itemCount === 1 ? "" : "s"}
+          </span>
+          <span className="font-mono text-base font-bold text-[#E9B988]">
+            {peso(activeOrder.total)}
+          </span>
+          <span className="rounded-xl bg-[#D4A373] px-3 py-2 text-xs font-bold text-[#1A120F]">
+            View order
+          </span>
+        </button>
+      )}
     </div>
   );
 }
