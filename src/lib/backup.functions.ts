@@ -16,6 +16,7 @@ const tableNames = [
   "attendance_logs",
   "staff_face_descriptors",
   "order_audit_logs",
+  "order_payment_adjustments",
   "audit_logs",
 ] as const;
 const backupSchema = z.object({
@@ -90,6 +91,7 @@ export const restoreDatabaseBackup = createServerFn({ method: "POST" })
         "attendance_logs",
         "staff_face_descriptors",
         "order_audit_logs",
+        "order_payment_adjustments",
         "audit_logs",
       ] as const;
       for (const table of restoreOrder) {

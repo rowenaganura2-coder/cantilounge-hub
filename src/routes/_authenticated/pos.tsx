@@ -1685,6 +1685,9 @@ export function TicketEditor({
     id: string;
     order_number: number;
     discount_type: string | null;
+    discount_amount: number;
+    settled_at: string | null;
+    total_amount: number;
   } | null;
   onClose: () => void;
   onSaved: () => void;
@@ -1693,6 +1696,10 @@ export function TicketEditor({
   const notifyVoid = useServerFn(sendVoidAlert);
   const [draft, setDraft] = useState<EditableTicketItem[]>([]);
   const [reason, setReason] = useState("");
+  const [adjustmentMethod, setAdjustmentMethod] = useState<"CASH" | "GCASH">("CASH");
+  const [adjustmentReference, setAdjustmentReference] = useState("");
+  const [adjustmentReason, setAdjustmentReason] = useState("");
+  const [adjustmentConfirmed, setAdjustmentConfirmed] = useState(false);
   const [newItemId, setNewItemId] = useState("");
   const [saving, setSaving] = useState(false);
   const {
@@ -1742,6 +1749,37 @@ export function TicketEditor({
     );
   }, [items]);
 
+  useEffect(() => {
+    setReason("");
+    setAdjustmentMethod("CASH");
+    setAdjustmentReference("");
+    setAdjustmentReason("");
+    setAdjustmentConfirmed(false);
+  }, [order?.id]);
+
+  const subtotal = draft.reduce(
+    (sum, item) => sum + (item.quantity > 0 ? item.item_price * item.quantity : 0),
+    0,
+  );
+  const discount =
+    order?.discount_type === "STUDENT"
+      ? Math.round(subtotal * 0.1 * 100) / 100
+      : order?.discount_type === "SENIOR"
+        ? Math.round(subtotal * 0.2 * 100) / 100
+        : order?.discount_type === "PROMO"
+          ? Math.min(subtotal, order.discount_amount)
+          : 0;
+  const proposedTotal = Math.max(0, subtotal - discount);
+  const adjustmentAmount = order?.settled_at
+    ? Math.round((proposedTotal - order.total_amount) * 100) / 100
+    : 0;
+  const adjustmentReferenceValid =
+    adjustmentMethod !== "GCASH" || /^\d{4,13}$/.test(adjustmentReference.trim());
+
+  useEffect(() => {
+    setAdjustmentConfirmed(false);
+  }, [adjustmentAmount]);
+
   const addMenuItem = () => {
     const menuItem = menuItems?.find((item) => item.id === newItemId);
     if (!menuItem) return;
@@ -1773,6 +1811,15 @@ export function TicketEditor({
         quantity: item.quantity,
         modifiers: item.modifiers,
       })),
+      ...(order.settled_at ? { _adjustment_reason: adjustmentReason.trim() } : {}),
+      ...(adjustmentAmount !== 0
+        ? {
+            _adjustment_amount: adjustmentAmount,
+            _adjustment_method: adjustmentMethod,
+            _adjustment_reference: adjustmentReference.trim() || null,
+            _adjustment_confirmed: adjustmentConfirmed,
+          }
+        : {}),
     });
     setSaving(false);
     if (error) {
@@ -1988,65 +2035,141 @@ export function TicketEditor({
                 )}
               </div>
             ))}
-            {order &&
-              (() => {
-                const subtotal = draft.reduce(
-                  (sum, item) => sum + (item.quantity > 0 ? item.item_price * item.quantity : 0),
-                  0,
-                );
-                const discountRate =
-                  order.discount_type === "STUDENT"
-                    ? 0.1
-                    : order.discount_type === "SENIOR"
-                      ? 0.2
-                      : 0;
-                const discount = Math.round(subtotal * discountRate * 100) / 100;
-                return (
-                  <div className="space-y-1 rounded-xl border border-[#442E24] bg-[#120B09]/60 p-3 font-mono text-sm">
-                    <Row label="Subtotal" value={peso(subtotal)} />
-                    {discount > 0 && (
-                      <Row label={`${order.discount_type} discount`} value={`−${peso(discount)}`} />
-                    )}
-                    <div className="flex justify-between border-t border-[#442E24] pt-2 font-bold text-[#E9B988]">
-                      <span>Updated total</span>
-                      <span>{peso(subtotal - discount)}</span>
-                    </div>
-                  </div>
-                );
-              })()}
-            <div className="rounded-xl border border-rose-400/20 bg-rose-950/20 p-3">
-              <div className="flex flex-col gap-2 sm:flex-row">
-                <select
-                  aria-label="Reason for voiding ticket"
-                  value={reason}
-                  onChange={(event) => setReason(event.target.value)}
-                  className="h-10 flex-1 rounded-lg border border-[#4A3831] bg-[#211712] px-3 text-sm text-[#FAF0E6]"
-                >
-                  <option value="">Select a void reason</option>
-                  <option>Customer Changed Mind</option>
-                  <option>Cashier Misclick</option>
-                  <option>Cashier Mistake</option>
-                  <option>Out of Stock</option>
-                  <option>Customer Cancelled</option>
-                </select>
-                <Button
-                  variant="outline"
-                  disabled={!reason || saving}
-                  onClick={voidTicket}
-                  className="h-10 border-rose-400/40 text-rose-200 hover:bg-rose-950/40"
-                >
-                  <Ban className="mr-2 size-4" />
-                  Void entire ticket
-                </Button>
+            {order && (
+              <div className="space-y-1 rounded-xl border border-[#442E24] bg-[#120B09]/60 p-3 font-mono text-sm">
+                <Row label="Subtotal" value={peso(subtotal)} />
+                {discount > 0 && (
+                  <Row label={`${order.discount_type} discount`} value={`−${peso(discount)}`} />
+                )}
+                <div className="flex justify-between border-t border-[#442E24] pt-2 font-bold text-[#E9B988]">
+                  <span>Updated total</span>
+                  <span>{peso(proposedTotal)}</span>
+                </div>
               </div>
-            </div>
+            )}
+            {proposedTotal <= 0 && (
+              <p className="text-sm text-rose-200">
+                Use Delete Order to void a ticket with no items remaining.
+              </p>
+            )}
+            {order?.settled_at && (
+              <div className="space-y-3 rounded-xl border border-amber-400/30 bg-amber-950/20 p-3">
+                {adjustmentAmount !== 0 ? (
+                  <>
+                    <div className="space-y-1">
+                      <p className="text-sm font-semibold text-amber-100">
+                        {adjustmentAmount > 0 ? "Additional payment" : "Customer refund"} required
+                      </p>
+                      <p className="font-mono text-lg font-bold text-[#E9B988]">
+                        {peso(Math.abs(adjustmentAmount))}
+                      </p>
+                      <p className="text-xs text-[#C8B6A6]">
+                        Complete this payment or refund before saving. It will be recorded in the
+                        payment adjustment history.
+                      </p>
+                    </div>
+                    <label className="block space-y-1 text-xs text-[#C8B6A6]">
+                      <span>Adjustment method</span>
+                      <select
+                        value={adjustmentMethod}
+                        onChange={(event) => {
+                          setAdjustmentMethod(event.target.value as "CASH" | "GCASH");
+                          setAdjustmentReference("");
+                          setAdjustmentConfirmed(false);
+                        }}
+                        className="h-10 w-full rounded-lg border border-[#4A3831] bg-[#211712] px-3 text-sm text-[#FAF0E6]"
+                      >
+                        <option value="CASH">Cash</option>
+                        <option value="GCASH">GCash</option>
+                      </select>
+                    </label>
+                    {adjustmentMethod === "GCASH" && (
+                      <label className="block space-y-1 text-xs text-[#C8B6A6]">
+                        <span>GCash reference (4–13 digits)</span>
+                        <input
+                          value={adjustmentReference}
+                          onChange={(event) => {
+                            setAdjustmentReference(event.target.value);
+                            setAdjustmentConfirmed(false);
+                          }}
+                          inputMode="numeric"
+                          maxLength={13}
+                          className="h-10 w-full rounded-lg border border-[#4A3831] bg-[#211712] px-3 text-sm text-[#FAF0E6]"
+                        />
+                      </label>
+                    )}
+                    <label className="flex items-start gap-2 text-xs text-amber-100">
+                      <input
+                        type="checkbox"
+                        checked={adjustmentConfirmed}
+                        onChange={(event) => setAdjustmentConfirmed(event.target.checked)}
+                        className="mt-0.5 accent-[#D4A373]"
+                      />
+                      I confirm the full amount above was collected or refunded.
+                    </label>
+                  </>
+                ) : (
+                  <p className="text-xs text-[#C8B6A6]">
+                    The total is unchanged; no payment adjustment is required.
+                  </p>
+                )}
+                <label className="block space-y-1 text-xs text-[#C8B6A6]">
+                  <span>Reason for correction</span>
+                  <input
+                    value={adjustmentReason}
+                    onChange={(event) => setAdjustmentReason(event.target.value)}
+                    maxLength={240}
+                    className="h-10 w-full rounded-lg border border-[#4A3831] bg-[#211712] px-3 text-sm text-[#FAF0E6]"
+                  />
+                </label>
+              </div>
+            )}
+            {!order?.settled_at && (
+              <div className="rounded-xl border border-rose-400/20 bg-rose-950/20 p-3">
+                <div className="flex flex-col gap-2 sm:flex-row">
+                  <select
+                    aria-label="Reason for voiding ticket"
+                    value={reason}
+                    onChange={(event) => setReason(event.target.value)}
+                    className="h-10 flex-1 rounded-lg border border-[#4A3831] bg-[#211712] px-3 text-sm text-[#FAF0E6]"
+                  >
+                    <option value="">Select a void reason</option>
+                    <option>Customer Changed Mind</option>
+                    <option>Cashier Misclick</option>
+                    <option>Cashier Mistake</option>
+                    <option>Out of Stock</option>
+                    <option>Customer Cancelled</option>
+                  </select>
+                  <Button
+                    variant="outline"
+                    disabled={!reason || saving}
+                    onClick={voidTicket}
+                    className="h-10 border-rose-400/40 text-rose-200 hover:bg-rose-950/40"
+                  >
+                    <Ban className="mr-2 size-4" />
+                    Void entire ticket
+                  </Button>
+                </div>
+              </div>
+            )}
           </div>
         )}
         <DialogFooter>
           <Button variant="outline" onClick={onClose} className="border-[#4A3831]">
             Cancel
           </Button>
-          <Button disabled={saving || isLoading || isError || draft.length === 0} onClick={save}>
+          <Button
+            disabled={
+              saving ||
+              isLoading ||
+              isError ||
+              draft.length === 0 ||
+              proposedTotal <= 0 ||
+              (!!order?.settled_at && !adjustmentReason.trim()) ||
+              (adjustmentAmount !== 0 && (!adjustmentConfirmed || !adjustmentReferenceValid))
+            }
+            onClick={save}
+          >
             {saving && <Loader2 className="mr-2 size-4 animate-spin" />}
             Update Order
           </Button>

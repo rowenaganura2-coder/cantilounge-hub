@@ -309,6 +309,57 @@ export type Database = {
         };
         Relationships: [];
       };
+      order_payment_adjustments: {
+        Row: {
+          adjustment_type: "EDIT" | "VOID_REFUND";
+          amount_delta: number;
+          created_at: string;
+          employee_id: string;
+          id: string;
+          order_id: string;
+          payment_method: "CASH" | "GCASH";
+          reason: string;
+          reference: string | null;
+        };
+        Insert: {
+          adjustment_type: "EDIT" | "VOID_REFUND";
+          amount_delta: number;
+          created_at?: string;
+          employee_id: string;
+          id?: string;
+          order_id: string;
+          payment_method: "CASH" | "GCASH";
+          reason: string;
+          reference?: string | null;
+        };
+        Update: {
+          adjustment_type?: "EDIT" | "VOID_REFUND";
+          amount_delta?: number;
+          created_at?: string;
+          employee_id?: string;
+          id?: string;
+          order_id?: string;
+          payment_method?: "CASH" | "GCASH";
+          reason?: string;
+          reference?: string | null;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "order_payment_adjustments_employee_fk";
+            columns: ["employee_id"];
+            isOneToOne: false;
+            referencedRelation: "users";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "order_payment_adjustments_order_fk";
+            columns: ["order_id"];
+            isOneToOne: false;
+            referencedRelation: "orders";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
       recipe_ingredients: {
         Row: {
           id: string;
@@ -646,7 +697,15 @@ export type Database = {
         }[];
       };
       modify_order: {
-        Args: { _items: Json; _order_id: string };
+        Args: {
+          _adjustment_amount?: number;
+          _adjustment_confirmed?: boolean;
+          _adjustment_method?: string;
+          _adjustment_reason?: string;
+          _adjustment_reference?: string | null;
+          _items: Json;
+          _order_id: string;
+        };
         Returns: undefined;
       };
       settle_order: {
@@ -660,7 +719,14 @@ export type Database = {
         Returns: undefined;
       };
       void_order: {
-        Args: { _order_id: string; _reason: string };
+        Args: {
+          _order_id: string;
+          _reason: string;
+          _refund_amount?: number;
+          _refund_confirmed?: boolean;
+          _refund_method?: string;
+          _refund_reference?: string | null;
+        };
         Returns: undefined;
       };
       list_login_staff: {

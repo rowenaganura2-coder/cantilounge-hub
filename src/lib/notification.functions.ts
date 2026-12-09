@@ -157,8 +157,14 @@ export const sendVoidAlert = createServerFn({ method: "POST" })
         "SELECT full_name FROM users WHERE id = ? LIMIT 1",
         [context.userId],
       ),
-      queryRows<{ reason: string | null; created_at: string } & import("mysql2/promise").RowDataPacket>(
-        "SELECT reason, created_at FROM order_audit_logs WHERE order_id = ? AND action = 'VOID' ORDER BY created_at DESC LIMIT 1",
+      queryRows<{
+        reason: string | null;
+        created_at: string;
+        refund_amount: string | null;
+        refund_method: string | null;
+        refund_reference: string | null;
+      } & import("mysql2/promise").RowDataPacket>(
+        "SELECT reason, created_at, JSON_UNQUOTE(JSON_EXTRACT(after_state, '$.refund_amount')) AS refund_amount, JSON_UNQUOTE(JSON_EXTRACT(after_state, '$.refund_method')) AS refund_method, JSON_UNQUOTE(JSON_EXTRACT(after_state, '$.refund_reference')) AS refund_reference FROM order_audit_logs WHERE order_id = ? AND action = 'VOID' ORDER BY created_at DESC LIMIT 1",
         [data.orderId],
       ),
     ]);
@@ -170,6 +176,12 @@ export const sendVoidAlert = createServerFn({ method: "POST" })
       [
         `Order: #${order.order_number}`,
         `Amount: PHP ${Number(order.total_amount).toFixed(2)}`,
+        ...(Number(audit.refund_amount ?? 0) > 0
+          ? [
+              `Refund: PHP ${Number(audit.refund_amount).toFixed(2)} via ${audit.refund_method ?? "Not recorded"}`,
+              ...(audit.refund_reference ? [`Refund reference: ${audit.refund_reference}`] : []),
+            ]
+          : []),
         `Reason: ${audit.reason ?? "Not recorded"}`,
         `Authorized by: ${staff[0]?.full_name ?? "Unknown staff"}`,
         `Time: ${new Date(audit.created_at).toLocaleString("en-PH", { timeZone: "Asia/Manila" })}`,
@@ -192,13 +204,13 @@ export const sendDailySalesReport = createServerFn({ method: "POST" })
     const end = new Date(start.getTime() + 24 * 60 * 60 * 1000);
     const [orders, voids] = await Promise.all([
       queryRows<{
+        id: string;
         total_amount: number;
-        payment_method: string;
         cash_received: number;
         gcash_amount: number;
-          discount_amount: number | null;
+        discount_amount: number | null;
       } & import("mysql2/promise").RowDataPacket>(
-        "SELECT total_amount, payment_method, cash_received, gcash_amount, discount_amount FROM orders WHERE status = 'COMPLETED' AND settled_at >= ? AND settled_at < ?",
+        "SELECT id, total_amount, cash_received, gcash_amount, discount_amount FROM orders WHERE status = 'COMPLETED' AND settled_at >= ? AND settled_at < ?",
         [start, end],
       ),
       queryRows<{ total: number } & import("mysql2/promise").RowDataPacket>(
@@ -206,9 +218,42 @@ export const sendDailySalesReport = createServerFn({ method: "POST" })
         [start, end],
       ),
     ]);
+    const adjustments = orders.length
+      ? await queryRows<{
+          order_id: string;
+          amount_delta: number | string;
+          payment_method: string;
+        } & import("mysql2/promise").RowDataPacket>(
+          `SELECT order_id, amount_delta, payment_method FROM order_payment_adjustments WHERE order_id IN (${orders.map(() => "?").join(", ")})`,
+          orders.map((order) => order.id),
+        )
+      : [];
+    const adjustmentsByOrder = new Map<string, typeof adjustments>();
+    for (const adjustment of adjustments) {
+      const entries = adjustmentsByOrder.get(adjustment.order_id) ?? [];
+      entries.push(adjustment);
+      adjustmentsByOrder.set(adjustment.order_id, entries);
+    }
     const gross = orders.reduce((sum, order) => sum + Number(order.total_amount ?? 0), 0);
-    const cash = orders.reduce((sum, order) => sum + Number(order.cash_received ?? 0), 0);
-    const gcash = orders.reduce((sum, order) => sum + Number(order.gcash_amount ?? 0), 0);
+    const tenderTotals = orders.reduce(
+      (totals, order) => {
+        const orderAdjustments = adjustmentsByOrder.get(order.id) ?? [];
+        totals.cash +=
+          Number(order.cash_received ?? 0) +
+          orderAdjustments
+            .filter((adjustment) => adjustment.payment_method === "CASH")
+            .reduce((sum, adjustment) => sum + Number(adjustment.amount_delta), 0);
+        totals.gcash +=
+          Number(order.gcash_amount ?? 0) +
+          orderAdjustments
+            .filter((adjustment) => adjustment.payment_method === "GCASH")
+            .reduce((sum, adjustment) => sum + Number(adjustment.amount_delta), 0);
+        return totals;
+      },
+      { cash: 0, gcash: 0 },
+    );
+    const cash = tenderTotals.cash;
+    const gcash = tenderTotals.gcash;
     const discounts = orders.reduce((sum, order) => sum + Number(order.discount_amount ?? 0), 0);
     const voidCount = Number(voids[0]?.total ?? 0);
     const businessDate = `${data.day} (Asia/Manila)`;

@@ -58,6 +58,7 @@ async function modifyOrderInTransaction(
   orderId: string,
   itemsInput: unknown,
   actor: { id: string; roles: MysqlRole[] },
+  adjustmentReason = "",
 ) {
   const [orders] = await connection.execute<
     ({ id: string; order_number: number; status: string; total_amount: number; discount_type: string | null; discount_amount: number; settled_at: Date | null } & RowDataPacket)[]
@@ -67,8 +68,12 @@ async function modifyOrderInTransaction(
   );
   const order = orders[0];
   if (!order) throw new Error("Order not found.");
-  if (order.settled_at || ["COMPLETED", "CANCELLED"].includes(order.status)) {
-    throw new Error("Only unsettled active orders can be modified.");
+  const settled = Boolean(order.settled_at);
+  if (
+    order.status === "CANCELLED" ||
+    (settled ? order.status !== "COMPLETED" : order.status === "COMPLETED")
+  ) {
+    throw new Error("Only active orders can be modified.");
   }
   const edits = orderItems(itemsInput);
   const [currentItems] = await connection.execute<
@@ -107,14 +112,23 @@ async function modifyOrderInTransaction(
       const current = existing.get(itemId);
       if (!current || current.menu_item_id !== menuItemId) throw new Error("Ticket item does not match.");
       const oldQuantity = current.item_status === "CANCELLED" ? 0 : Number(current.quantity);
-      await applyRecipeStock(connection, menuItemId, quantity - oldQuantity, orderId, actor.id, "ORDER_EDIT");
+      const quantityDelta = quantity - oldQuantity;
+      if (!settled || quantityDelta > 0) {
+        await applyRecipeStock(connection, menuItemId, quantityDelta, orderId, actor.id, "ORDER_EDIT");
+      }
       const [menu] = await connection.execute<
         ({ base_price: number } & RowDataPacket)[]
       >("SELECT base_price FROM menu_items WHERE id = ?", [menuItemId]);
       if (!menu[0]) throw new Error("Menu item not found.");
-      const price = Number(menu[0].base_price) + getModifierPrice(modifiers);
+      const price = settled
+        ? Number(current.item_price) +
+          getModifierPrice(modifiers) -
+          getModifierPrice(parseJson(current.modifiers))
+        : Number(menu[0].base_price) + getModifierPrice(modifiers);
       const nextStatus = quantity === 0
         ? "CANCELLED"
+        : settled
+          ? "COMPLETED"
         : quantity !== oldQuantity || JSON.stringify(parseJson(current.modifiers)) !== JSON.stringify(modifiers)
           ? "PENDING"
           : current.item_status;
@@ -133,8 +147,8 @@ async function modifyOrderInTransaction(
       if (!item || !item.is_available || !item.is_active) throw new Error("Menu item is unavailable.");
       await applyRecipeStock(connection, menuItemId, quantity, orderId, actor.id, "ORDER_EDIT");
       await connection.execute(
-        "INSERT INTO order_items (id, order_id, menu_item_id, name, station, quantity, modifiers, item_price, item_status) VALUES (UUID(), ?, ?, ?, ?, ?, ?, ?, 'PENDING')",
-        [orderId, menuItemId, item.name, item.target_station, quantity, sqlValue(modifiers), Number(item.base_price) + getModifierPrice(modifiers)],
+        "INSERT INTO order_items (id, order_id, menu_item_id, name, station, quantity, modifiers, item_price, item_status) VALUES (UUID(), ?, ?, ?, ?, ?, ?, ?, ?)",
+        [orderId, menuItemId, item.name, item.target_station, quantity, sqlValue(modifiers), Number(item.base_price) + getModifierPrice(modifiers), settled ? "COMPLETED" : "PENDING"],
       );
     }
   }
@@ -147,7 +161,9 @@ async function modifyOrderInTransaction(
   const total = Number(totals[0]?.subtotal ?? 0);
   if (total <= 0) throw new Error("Void the entire ticket when no items remain.");
   const discount = discountAmount(order.discount_type, total, Number(order.discount_amount));
-  const nextStatus = Number(totals[0]?.pending_count ?? 0) === 0 && Number(totals[0]?.prep_count ?? 0) === 0
+  const nextStatus = settled
+    ? "COMPLETED"
+    : Number(totals[0]?.pending_count ?? 0) === 0 && Number(totals[0]?.prep_count ?? 0) === 0
     ? "READY"
     : Number(totals[0]?.prep_count ?? 0) > 0 || Number(totals[0]?.ready_count ?? 0) > 0
       ? "IN_PREP"
@@ -161,10 +177,11 @@ async function modifyOrderInTransaction(
     [orderId],
   );
   await connection.execute(
-    "INSERT INTO order_audit_logs (id, order_id, employee_id, action, before_state, after_state) VALUES (UUID(), ?, ?, 'MODIFY', ?, ?)",
+    "INSERT INTO order_audit_logs (id, order_id, employee_id, action, reason, before_state, after_state) VALUES (UUID(), ?, ?, 'MODIFY', ?, ?, ?)",
     [
       orderId,
       actor.id,
+      adjustmentReason || null,
       JSON.stringify({ items: before, total_amount: Number(order.total_amount) }),
       JSON.stringify({ items: afterItems, total_amount: total - discount }),
     ],
@@ -431,9 +448,60 @@ export async function runMysqlRpc(name: string, args: Record<string, unknown>) {
   }
   if (name === "modify_order") {
     requireRoles(actor.roles, ["OWNER", "ADMIN", "MANAGER", "CASHIER"]);
-    return withTransaction((connection) =>
-      modifyOrderInTransaction(connection, String(args["_order_id"] ?? ""), args["_items"], actor),
-    );
+    return withTransaction(async (connection) => {
+      const orderId = String(args["_order_id"] ?? "");
+      const [orders] = await connection.execute<
+        ({ total_amount: number; status: string; settled_at: Date | null } & RowDataPacket)[]
+      >("SELECT total_amount, status, settled_at FROM orders WHERE id = ? FOR UPDATE", [orderId]);
+      const order = orders[0];
+      if (!order) throw new Error("Order not found.");
+      const settled = Boolean(order.settled_at);
+      const adjustmentReason = String(args["_adjustment_reason"] ?? "").trim();
+      if (settled && (!adjustmentReason || adjustmentReason.length > 240)) {
+        throw new Error("Enter a reason for the paid order correction (up to 240 characters).");
+      }
+      await modifyOrderInTransaction(connection, orderId, args["_items"], actor, adjustmentReason);
+      const [updatedOrders] = await connection.execute<
+        ({ total_amount: number } & RowDataPacket)[]
+      >("SELECT total_amount FROM orders WHERE id = ? FOR UPDATE", [orderId]);
+      const updatedTotal = Number(updatedOrders[0]?.total_amount);
+      const delta = Math.round((updatedTotal - Number(order.total_amount)) * 100) / 100;
+      if (settled && delta !== 0) {
+        const method = String(args["_adjustment_method"] ?? "");
+        const reference = String(args["_adjustment_reference"] ?? "").trim() || null;
+        if (args["_adjustment_confirmed"] !== true) {
+          throw new Error("Confirm that the additional payment or refund was completed.");
+        }
+        if (Number(args["_adjustment_amount"]) !== delta) {
+          throw new Error("The payment adjustment must match the order total difference.");
+        }
+        if (!["CASH", "GCASH"].includes(method)) {
+          throw new Error("Select CASH or GCASH for the payment adjustment.");
+        }
+        if (method === "GCASH" && (!reference || !/^\d{4,13}$/.test(reference))) {
+          throw new Error("Enter a valid 4–13 digit GCash adjustment reference.");
+        }
+        if (method === "CASH" && reference) {
+          throw new Error("Cash adjustments cannot include a GCash reference.");
+        }
+        await connection.execute(
+          "INSERT INTO order_payment_adjustments (id, order_id, employee_id, adjustment_type, amount_delta, payment_method, reference, reason) VALUES (UUID(), ?, ?, 'EDIT', ?, ?, ?, ?)",
+          [orderId, actor.id, delta, method, reference, adjustmentReason],
+        );
+        await appendAudit(
+          connection,
+          actor.id,
+          actor.roles[0] ?? "SYSTEM",
+          "ORDER_PAYMENT_ADJUSTED",
+          "ORDER",
+          orderId,
+          `Order #${orderId}`,
+          { total_amount: Number(order.total_amount) },
+          { total_amount: updatedTotal, amount_delta: delta, payment_method: method, reference, reason: adjustmentReason },
+        );
+      }
+      return null;
+    });
   }
   if (name === "update_open_order") {
     requireRoles(actor.roles, ["OWNER", "ADMIN", "MANAGER", "CASHIER"]);
@@ -613,26 +681,60 @@ export async function runMysqlRpc(name: string, args: Record<string, unknown>) {
         [id],
       );
       const order = orders[0];
-      if (!order || order["settled_at"] || ["COMPLETED", "CANCELLED"].includes(order["status"])) {
-        throw new Error("Only unsettled active orders can be voided.");
+      if (!order || order["status"] === "CANCELLED") {
+        throw new Error("Order not found or already voided.");
+      }
+      const settled = Boolean(order["settled_at"]);
+      if (settled && order["status"] !== "COMPLETED") {
+        throw new Error("Only completed paid orders can be refunded and voided.");
+      }
+      if (!settled && order["status"] === "COMPLETED") {
+        throw new Error("The order settlement record is missing.");
+      }
+      let refundMethod: string | null = null;
+      let refundReference: string | null = null;
+      if (settled) {
+        refundMethod = String(args["_refund_method"] ?? "");
+        refundReference = String(args["_refund_reference"] ?? "").trim() || null;
+        if (args["_refund_confirmed"] !== true) {
+          throw new Error("Confirm that the full customer refund was completed.");
+        }
+        if (Number(args["_refund_amount"]) !== Number(order["total_amount"])) {
+          throw new Error("The order total changed. Reload the ticket and verify the full refund amount.");
+        }
+        if (!["CASH", "GCASH"].includes(refundMethod)) {
+          throw new Error("Select CASH or GCASH for the customer refund.");
+        }
+        if (refundMethod === "GCASH" && (!refundReference || !/^\d{4,13}$/.test(refundReference))) {
+          throw new Error("Enter a valid 4–13 digit GCash refund reference.");
+        }
+        if (refundMethod === "CASH" && refundReference) {
+          throw new Error("Cash refunds cannot include a GCash reference.");
+        }
       }
       const [items] = await connection.execute<
         ({ menu_item_id: string; quantity: number; item_status: string } & RowDataPacket)[]
       >("SELECT menu_item_id, quantity, item_status FROM order_items WHERE order_id = ? FOR UPDATE", [id]);
       for (const item of items) {
-        if (item.item_status !== "CANCELLED") {
+        if (!settled && item.item_status !== "CANCELLED") {
           await applyRecipeStock(connection, item.menu_item_id, -Number(item.quantity), id, actor.id, "ORDER_VOID");
         }
+      }
+      if (settled) {
+        await connection.execute(
+          "INSERT INTO order_payment_adjustments (id, order_id, employee_id, adjustment_type, amount_delta, payment_method, reference, reason) VALUES (UUID(), ?, ?, 'VOID_REFUND', ?, ?, ?, ?)",
+          [id, actor.id, -Number(order["total_amount"]), refundMethod, refundReference, reason],
+        );
       }
       await connection.execute("UPDATE order_items SET item_status = 'CANCELLED' WHERE order_id = ?", [id]);
       await connection.execute("UPDATE orders SET status = 'CANCELLED' WHERE id = ?", [id]);
       await connection.execute(
-        "INSERT INTO order_audit_logs (id, order_id, employee_id, action, reason, before_state, after_state) VALUES (UUID(), ?, ?, 'VOID', ?, JSON_OBJECT('status', ?), JSON_OBJECT('status', 'CANCELLED'))",
-        [id, actor.id, reason, order["status"]],
+        "INSERT INTO order_audit_logs (id, order_id, employee_id, action, reason, before_state, after_state) VALUES (UUID(), ?, ?, 'VOID', ?, JSON_OBJECT('status', ?, 'total_amount', ?), JSON_OBJECT('status', 'CANCELLED', 'refund_amount', ?, 'refund_method', ?))",
+        [id, actor.id, reason, order["status"], order["total_amount"], settled ? order["total_amount"] : 0, refundMethod],
       );
       await connection.execute(
-        "INSERT INTO audit_logs (id, actor_user_id, actor_role, action_type, entity_type, entity_id, entity_label, old_value, new_value) VALUES (UUID(), ?, ?, 'ORDER_VOIDED', 'ORDER', ?, ?, JSON_OBJECT('status', ?), JSON_OBJECT('reason', ?))",
-        [actor.id, actor.roles[0] ?? "SYSTEM", id, `Order #${order["order_number"]}`, order["status"], reason],
+        "INSERT INTO audit_logs (id, actor_user_id, actor_role, action_type, entity_type, entity_id, entity_label, old_value, new_value) VALUES (UUID(), ?, ?, 'ORDER_VOIDED', 'ORDER', ?, ?, JSON_OBJECT('status', ?, 'total_amount', ?), JSON_OBJECT('reason', ?, 'refund_amount', ?, 'refund_method', ?, 'refund_reference', ?))",
+        [actor.id, actor.roles[0] ?? "SYSTEM", id, `Order #${order["order_number"]}`, order["status"], order["total_amount"], reason, settled ? order["total_amount"] : 0, refundMethod, refundReference],
       );
       return null;
     });

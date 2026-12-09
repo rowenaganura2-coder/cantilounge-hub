@@ -6,6 +6,7 @@ import { ReceiptText } from "lucide-react";
 import { mysql } from "@/integrations/mysql/client";
 import type { Database } from "@/integrations/mysql/types";
 import { peso, type Role } from "@/lib/staff-auth";
+import { calculateTenderTotals } from "@/lib/order-payment";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import {
@@ -325,6 +326,9 @@ function OrderHistoryPage({ staffMode = false }: { staffMode?: boolean }) {
   const [editingOrder, setEditingOrder] = useState<Order | null>(null);
   const [voidingOrder, setVoidingOrder] = useState<Order | null>(null);
   const [voidReason, setVoidReason] = useState("");
+  const [refundMethod, setRefundMethod] = useState<"CASH" | "GCASH">("CASH");
+  const [refundReference, setRefundReference] = useState("");
+  const [refundConfirmed, setRefundConfirmed] = useState(false);
   const [savingVoid, setSavingVoid] = useState(false);
   const [sendingReport, setSendingReport] = useState(false);
   const [showVoidedOrders, setShowVoidedOrders] = useState(false);
@@ -435,6 +439,29 @@ function OrderHistoryPage({ staffMode = false }: { staffMode?: boolean }) {
       ),
     [safeDailyActivityOrders, safeOrders, safeSettledOrders],
   );
+  const paymentAdjustmentOrderIds = useMemo(
+    () =>
+      [...dailyActivityByOrder.values()]
+        .filter((order) => order.settled_at)
+        .map((order) => order.id),
+    [dailyActivityByOrder],
+  );
+  const {
+    data: dailyPaymentAdjustments,
+    isLoading: dailyPaymentAdjustmentsLoading,
+    isError: dailyPaymentAdjustmentsError,
+  } = useQuery({
+    queryKey: ["order-history-payment-adjustments", paymentAdjustmentOrderIds.join(",")],
+    enabled: !staffMode && paymentAdjustmentOrderIds.length > 0,
+    queryFn: async () => {
+      const { data, error } = await mysql
+        .from("order_payment_adjustments")
+        .select("order_id, adjustment_type, amount_delta, payment_method")
+        .in("order_id", paymentAdjustmentOrderIds);
+      if (error) throw error;
+      return data ?? [];
+    },
+  });
   const dailySalesEvents = useMemo(() => {
     const events = (dailyAuditEvents ?? []).map((event) => ({
       order_id: event.order_id,
@@ -537,26 +564,31 @@ function OrderHistoryPage({ staffMode = false }: { staffMode?: boolean }) {
     const voided = voidEvents
       .map((event) => dailyActivityByOrder.get(event.order_id))
       .filter((order): order is NonNullable<typeof order> => Boolean(order));
+    const adjustmentsByOrder = new Map<string, NonNullable<typeof dailyPaymentAdjustments>>();
+    for (const adjustment of dailyPaymentAdjustments ?? []) {
+      const adjustments = adjustmentsByOrder.get(adjustment.order_id) ?? [];
+      adjustments.push(adjustment);
+      adjustmentsByOrder.set(adjustment.order_id, adjustments);
+    }
+    const tenderTotals = paid.reduce(
+      (totals, order) => {
+        const tender = calculateTenderTotals(order, adjustmentsByOrder.get(order.id) ?? []);
+        totals.cash += tender.cash;
+        totals.gcash += tender.gcash;
+        return totals;
+      },
+      { cash: 0, gcash: 0 },
+    );
     return {
       gross: paid.reduce((sum, order) => sum + numberOrZero(order?.total_amount), 0),
-      cash: paid.reduce((sum, order) => {
-        if (order?.payment_method === "CASH") {
-          return sum + numberOrZero(order?.total_amount);
-        }
-        if (order.payment_method === "SPLIT") {
-          return (
-            sum + Math.max(0, numberOrZero(order?.total_amount) - numberOrZero(order?.gcash_amount))
-          );
-        }
-        return sum;
-      }, 0),
-      gcash: paid.reduce((sum, order) => sum + numberOrZero(order?.gcash_amount), 0),
+      cash: tenderTotals.cash,
+      gcash: tenderTotals.gcash,
       discounts: paid.reduce((sum, order) => sum + numberOrZero(order?.discount_amount), 0),
       voidedValue: voided.reduce((sum, order) => sum + numberOrZero(order?.total_amount), 0),
       paidCount: paid.length,
       voidedCount: voidEvents.length,
     };
-  }, [dailyActivityByOrder, dailySalesEvents, safeSettledOrders]);
+  }, [dailyActivityByOrder, dailyPaymentAdjustments, dailySalesEvents, safeSettledOrders]);
   const shiftTotals = useMemo(() => {
     const totals = new Map<
       string,
@@ -574,7 +606,7 @@ function OrderHistoryPage({ staffMode = false }: { staffMode?: boolean }) {
       };
       if (event.action === "SETTLE") {
         shift.count += 1;
-        shift.sales += numberOrZero(order?.total_amount);
+        shift.sales += numberOrZero(order.total_amount);
       }
       if (event.action === "VOID") {
         shift.voidCount += 1;
@@ -627,6 +659,24 @@ function OrderHistoryPage({ staffMode = false }: { staffMode?: boolean }) {
       return data ?? [];
     },
   });
+  const {
+    data: paymentAdjustmentLogs,
+    isLoading: paymentAdjustmentLogsLoading,
+    isError: paymentAdjustmentLogsError,
+  } = useQuery({
+    queryKey: ["order-payment-audit", selectedOrder?.id],
+    enabled: !!selectedOrder && canViewOrderAudit,
+    queryFn: async () => {
+      if (!selectedOrder) return [];
+      const { data, error } = await mysql
+        .from("order_payment_adjustments")
+        .select("id, amount_delta, payment_method, reference, reason, created_at, employee_id")
+        .eq("order_id", selectedOrder.id)
+        .order("created_at", { ascending: false });
+      if (error) throw error;
+      return data ?? [];
+    },
+  });
 
   const voidTicket = async () => {
     if (!voidingOrder || !voidReason) return;
@@ -635,6 +685,14 @@ function OrderHistoryPage({ staffMode = false }: { staffMode?: boolean }) {
       const { error } = await mysql.rpc("void_order", {
         _order_id: voidingOrder.id,
         _reason: voidReason,
+        ...(voidingOrder.settled_at
+          ? {
+              _refund_method: refundMethod,
+              _refund_reference: refundMethod === "GCASH" ? refundReference.trim() : null,
+              _refund_amount: Number(voidingOrder.total_amount),
+              _refund_confirmed: refundConfirmed,
+            }
+          : {}),
       });
       if (error) throw error;
       void notifyVoid({ data: { orderId: voidingOrder.id } }).catch((notificationError: unknown) =>
@@ -654,10 +712,14 @@ function OrderHistoryPage({ staffMode = false }: { staffMode?: boolean }) {
         qc.invalidateQueries({ queryKey: ["order-history-settled-orders"] }),
         qc.invalidateQueries({ queryKey: ["order-history-daily-events"] }),
         qc.invalidateQueries({ queryKey: ["order-history-daily-activity-orders"] }),
+        qc.invalidateQueries({ queryKey: ["order-history-payment-adjustments"] }),
+        qc.invalidateQueries({ queryKey: ["order-payment-audit"] }),
       ]);
       setVoidingOrder(null);
       setSelectedOrder(null);
       setVoidReason("");
+      setRefundReference("");
+      setRefundConfirmed(false);
     } catch (error) {
       const message =
         error instanceof Error
@@ -676,6 +738,14 @@ function OrderHistoryPage({ staffMode = false }: { staffMode?: boolean }) {
     } finally {
       setSavingVoid(false);
     }
+  };
+
+  const requestVoid = (order: Order) => {
+    setVoidingOrder(order);
+    setVoidReason("");
+    setRefundMethod("CASH");
+    setRefundReference("");
+    setRefundConfirmed(false);
   };
 
   const sendReport = async () => {
@@ -703,7 +773,7 @@ function OrderHistoryPage({ staffMode = false }: { staffMode?: boolean }) {
           <h1 className="font-display text-4xl text-[#FAF0E6] sm:text-5xl">Order History</h1>
           <p className="mt-2 text-sm text-[#C8B6A6]">
             {staffMode
-              ? "Review order history. Edit or delete (void) unpaid tickets; paid orders are protected."
+              ? "Review order history. Edit or delete (void) tickets; paid corrections require a payment adjustment."
               : "Daily sales, tender reconciliation, shift totals, and open-ticket history."}
           </p>
         </header>
@@ -737,7 +807,14 @@ function OrderHistoryPage({ staffMode = false }: { staffMode?: boolean }) {
                 )}
               </div>
             </div>
-            {dailyAuditLoading || dailyActivityOrdersLoading || settledOrdersLoading ? (
+            {dailyPaymentAdjustmentsError ? (
+              <p role="alert" className="text-sm text-rose-200">
+                Could not load payment adjustment history; sales totals are unavailable.
+              </p>
+            ) : dailyAuditLoading ||
+              dailyActivityOrdersLoading ||
+              dailyPaymentAdjustmentsLoading ||
+              settledOrdersLoading ? (
               <p className="text-sm text-[#C8B6A6]">Calculating daily totals…</p>
             ) : (
               <>
@@ -815,7 +892,8 @@ function OrderHistoryPage({ staffMode = false }: { staffMode?: boolean }) {
             <div>
               <h2 className="font-display text-2xl text-[#FAF0E6]">Orders for {selectedDay}</h2>
               <p className="mt-1 text-xs text-[#C8B6A6]">
-                Select a ticket to view it. Unpaid tickets can be edited or deleted (voided).
+                Use the row actions to edit or delete (void) active tickets. Paid corrections
+                require a recorded payment adjustment.
               </p>
             </div>
             <div className="flex items-center gap-3">
@@ -850,7 +928,7 @@ function OrderHistoryPage({ staffMode = false }: { staffMode?: boolean }) {
               <p className="px-4 pt-3 text-xs text-[#A98D7D] sm:hidden">
                 Swipe left or right to see all order details.
               </p>
-              <table className="w-max min-w-[1050px] text-left text-sm">
+              <table className="w-max min-w-[1180px] text-left text-sm">
                 <thead className="bg-[#241712]/80 text-[10px] uppercase tracking-[0.16em] text-[#C8B6A6]">
                   <tr>
                     <th className="px-5 py-3 font-semibold">Order</th>
@@ -861,6 +939,9 @@ function OrderHistoryPage({ staffMode = false }: { staffMode?: boolean }) {
                     <th className="px-5 py-3 font-semibold">Type</th>
                     <th className="px-5 py-3 font-semibold">Status</th>
                     <th className="px-5 py-3 text-right font-semibold">Total</th>
+                    {canManageOpenOrders && (
+                      <th className="px-5 py-3 text-right font-semibold">Actions</th>
+                    )}
                   </tr>
                 </thead>
                 <tbody>
@@ -869,19 +950,17 @@ function OrderHistoryPage({ staffMode = false }: { staffMode?: boolean }) {
                     .map((order) => (
                       <tr
                         key={order.id}
-                        tabIndex={0}
-                        role="button"
-                        onClick={() => setSelectedOrder(order)}
-                        onKeyDown={(event) => {
-                          if (event.key === "Enter" || event.key === " ") {
-                            event.preventDefault();
-                            setSelectedOrder(order);
-                          }
-                        }}
-                        className="cursor-pointer border-t border-[#3E2C24] transition hover:bg-[#2A1C16]/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#D4A373]"
+                        className="border-t border-[#3E2C24] transition hover:bg-[#2A1C16]/70"
                       >
                         <td className="px-5 py-3 font-mono font-semibold text-[#E9B988]">
-                          #{order?.order_number ?? "—"}
+                          <button
+                            type="button"
+                            onClick={() => setSelectedOrder(order)}
+                            aria-label={`View order ${order.order_number}`}
+                            className="rounded-sm text-left hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D4A373]"
+                          >
+                            #{order.order_number}
+                          </button>
                         </td>
                         <td className="whitespace-nowrap px-5 py-3 text-[#C8B6A6]">
                           {new Intl.DateTimeFormat("en-PH", {
@@ -946,6 +1025,37 @@ function OrderHistoryPage({ staffMode = false }: { staffMode?: boolean }) {
                         <td className="px-5 py-3 text-right font-mono font-semibold text-[#FAF0E6]">
                           {peso(Number(order?.total_amount ?? 0))}
                         </td>
+                        {canManageOpenOrders && (
+                          <td className="px-5 py-3">
+                            {order.status !== "CANCELLED" ? (
+                              <div className="flex justify-end gap-2">
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  variant="outline"
+                                  onClick={() => {
+                                    setSelectedOrder(null);
+                                    setEditingOrder(order);
+                                  }}
+                                  className="h-8 border-[#4A3831] text-[#E9B988]"
+                                >
+                                  Edit
+                                </Button>
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  variant="outline"
+                                  onClick={() => requestVoid(order)}
+                                  className="h-8 border-rose-400/40 text-rose-200"
+                                >
+                                  Delete
+                                </Button>
+                              </div>
+                            ) : (
+                              <span className="block text-right text-xs text-[#8B7367]">—</span>
+                            )}
+                          </td>
+                        )}
                       </tr>
                     ))}
                 </tbody>
@@ -1075,10 +1185,9 @@ function OrderHistoryPage({ staffMode = false }: { staffMode?: boolean }) {
                   {peso(Number(selectedOrder?.total_amount ?? 0))}
                 </span>
               </div>
-              {canManageOpenOrders &&
-                selectedOrder.status !== "CANCELLED" &&
-                !selectedOrder.settled_at && (
-                  <div className="grid grid-cols-2 gap-2 border-t border-[#442E24] pt-3">
+              {canManageOpenOrders && selectedOrder.status !== "CANCELLED" && (
+                <div className="grid grid-cols-2 gap-2 border-t border-[#442E24] pt-3">
+                  {!selectedOrder.settled_at && (
                     <Button
                       variant="outline"
                       onClick={() => {
@@ -1090,22 +1199,29 @@ function OrderHistoryPage({ staffMode = false }: { staffMode?: boolean }) {
                     >
                       Add Items / Resume
                     </Button>
-                    <Button
-                      onClick={() => setEditingOrder(selectedOrder)}
-                      variant="outline"
-                      className="border-[#4A3831] text-[#C8B6A6]"
-                    >
-                      Edit Order
-                    </Button>
-                    <Button
-                      variant="outline"
-                      onClick={() => setVoidingOrder(selectedOrder)}
-                      className="border-rose-400/40 text-rose-200 hover:bg-rose-950/40"
-                    >
-                      Delete Order
-                    </Button>
-                  </div>
-                )}
+                  )}
+                  <Button
+                    onClick={() => {
+                      setEditingOrder(selectedOrder);
+                      setSelectedOrder(null);
+                    }}
+                    variant="outline"
+                    className="border-[#4A3831] text-[#C8B6A6]"
+                  >
+                    Edit Order
+                  </Button>
+                  <Button
+                    variant="outline"
+                    onClick={() => {
+                      requestVoid(selectedOrder);
+                      setSelectedOrder(null);
+                    }}
+                    className="border-rose-400/40 text-rose-200 hover:bg-rose-950/40"
+                  >
+                    Delete Order
+                  </Button>
+                </div>
+              )}
               {canViewOrderAudit && (
                 <div className="border-t border-[#442E24] pt-3">
                   <h3 className="mb-2 text-sm font-semibold text-[#D4A373]">Ticket audit</h3>
@@ -1142,6 +1258,52 @@ function OrderHistoryPage({ staffMode = false }: { staffMode?: boolean }) {
                   ) : (
                     <p className="text-xs text-[#A98D7D]">No modifications recorded.</p>
                   )}
+                  <div className="mt-4 border-t border-[#442E24] pt-3">
+                    <h4 className="mb-2 text-xs font-semibold text-[#D4A373]">
+                      Payment adjustments
+                    </h4>
+                    {paymentAdjustmentLogsLoading ? (
+                      <p className="text-xs text-[#C8B6A6]">Loading payment adjustments…</p>
+                    ) : paymentAdjustmentLogsError ? (
+                      <p role="alert" className="text-xs text-rose-200">
+                        Could not load payment adjustments.
+                      </p>
+                    ) : paymentAdjustmentLogs?.length ? (
+                      <ul className="space-y-2">
+                        {paymentAdjustmentLogs.map((entry) => (
+                          <li
+                            key={entry.id}
+                            className="rounded-lg border border-[#442E24] bg-[#120B09]/50 p-2 text-xs"
+                          >
+                            <div className="flex justify-between gap-2">
+                              <span className="font-semibold text-[#E9B988]">
+                                {entry.adjustment_type === "VOID_REFUND"
+                                  ? "Void refund"
+                                  : entry.amount_delta > 0
+                                    ? "Collected"
+                                    : "Refunded"}{" "}
+                                {peso(Math.abs(Number(entry.amount_delta)))} via{" "}
+                                {entry.payment_method}
+                              </span>
+                              <time className="text-[#A98D7D]">
+                                {new Intl.DateTimeFormat("en-PH", {
+                                  timeZone: "Asia/Manila",
+                                  dateStyle: "medium",
+                                  timeStyle: "short",
+                                }).format(new Date(entry.created_at))}
+                              </time>
+                            </div>
+                            <p className="mt-1 break-all text-[#C8B6A6]">
+                              Employee {entry.employee_id} · {entry.reason}
+                              {entry.reference ? ` · Ref ${entry.reference}` : ""}
+                            </p>
+                          </li>
+                        ))}
+                      </ul>
+                    ) : (
+                      <p className="text-xs text-[#A98D7D]">No payment adjustments recorded.</p>
+                    )}
+                  </div>
                 </div>
               )}
             </div>
@@ -1155,6 +1317,9 @@ function OrderHistoryPage({ staffMode = false }: { staffMode?: boolean }) {
                 id: editingOrder.id,
                 order_number: editingOrder.order_number,
                 discount_type: editingOrder.discount_type,
+                discount_amount: Number(editingOrder.discount_amount),
+                settled_at: editingOrder.settled_at,
+                total_amount: Number(editingOrder.total_amount),
               }
             : null
         }
@@ -1163,8 +1328,13 @@ function OrderHistoryPage({ staffMode = false }: { staffMode?: boolean }) {
           setEditingOrder(null);
           setSelectedOrder(null);
           void qc.invalidateQueries({ queryKey: ["order-history"] });
+          void qc.invalidateQueries({ queryKey: ["order-history-settled-orders"] });
+          void qc.invalidateQueries({ queryKey: ["order-history-payment-adjustments"] });
+          void qc.invalidateQueries({ queryKey: ["order-history-daily-activity-orders"] });
+          void qc.invalidateQueries({ queryKey: ["order-history-daily-items"] });
           void qc.invalidateQueries({ queryKey: ["order-history-items"] });
           void qc.invalidateQueries({ queryKey: ["order-audit"] });
+          void qc.invalidateQueries({ queryKey: ["order-payment-audit"] });
         }}
       />
       <Dialog
@@ -1173,6 +1343,8 @@ function OrderHistoryPage({ staffMode = false }: { staffMode?: boolean }) {
           if (!open) {
             setVoidingOrder(null);
             setVoidReason("");
+            setRefundReference("");
+            setRefundConfirmed(false);
           }
         }}
       >
@@ -1183,8 +1355,9 @@ function OrderHistoryPage({ staffMode = false }: { staffMode?: boolean }) {
             </DialogTitle>
           </DialogHeader>
           <p className="text-sm text-[#C8B6A6]">
-            This marks the ticket as void, excludes it from collected sales totals, restores stock,
-            and keeps the record in order history for audit. Paid orders cannot be deleted.
+            {voidingOrder?.settled_at
+              ? `This marks the ticket as void and keeps it in history for audit. Complete a full ${peso(Number(voidingOrder.total_amount))} refund first; completed items will not be returned to stock.`
+              : "This marks the ticket as void, restores stock, and keeps the record in order history for audit."}
           </p>
           <label className="space-y-2 text-sm">
             <span>Reason for void</span>
@@ -1201,16 +1374,70 @@ function OrderHistoryPage({ staffMode = false }: { staffMode?: boolean }) {
               <option>Out of Stock</option>
             </select>
           </label>
+          {voidingOrder?.settled_at && (
+            <div className="space-y-3 rounded-xl border border-amber-400/30 bg-amber-950/20 p-3">
+              <label className="block space-y-1 text-sm">
+                <span>Refund method</span>
+                <select
+                  value={refundMethod}
+                  onChange={(event) => {
+                    setRefundMethod(event.target.value as "CASH" | "GCASH");
+                    setRefundReference("");
+                    setRefundConfirmed(false);
+                  }}
+                  className="h-11 w-full rounded-lg border border-[#3A261D] bg-[#120B09] px-3 text-[#FAF0E6]"
+                >
+                  <option value="CASH">Cash</option>
+                  <option value="GCASH">GCash</option>
+                </select>
+              </label>
+              {refundMethod === "GCASH" && (
+                <label className="block space-y-1 text-sm">
+                  <span>GCash refund reference (4–13 digits)</span>
+                  <input
+                    value={refundReference}
+                    onChange={(event) => {
+                      setRefundReference(event.target.value);
+                      setRefundConfirmed(false);
+                    }}
+                    inputMode="numeric"
+                    maxLength={13}
+                    className="h-11 w-full rounded-lg border border-[#3A261D] bg-[#120B09] px-3 text-[#FAF0E6]"
+                  />
+                </label>
+              )}
+              <label className="flex items-start gap-2 text-xs text-amber-100">
+                <input
+                  type="checkbox"
+                  checked={refundConfirmed}
+                  onChange={(event) => setRefundConfirmed(event.target.checked)}
+                  className="mt-0.5 accent-[#D4A373]"
+                />
+                I confirm the full refund was completed.
+              </label>
+            </div>
+          )}
           <DialogFooter>
             <Button
               variant="outline"
-              onClick={() => setVoidingOrder(null)}
+              onClick={() => {
+                setVoidingOrder(null);
+                setVoidReason("");
+                setRefundReference("");
+                setRefundConfirmed(false);
+              }}
               className="border-[#3A261D]"
             >
               Cancel
             </Button>
             <Button
-              disabled={!voidReason || savingVoid}
+              disabled={
+                !voidReason ||
+                savingVoid ||
+                (!!voidingOrder?.settled_at &&
+                  (!refundConfirmed ||
+                    (refundMethod === "GCASH" && !/^\d{4,13}$/.test(refundReference.trim()))))
+              }
               onClick={voidTicket}
               className="bg-rose-800 text-white hover:bg-rose-700"
             >

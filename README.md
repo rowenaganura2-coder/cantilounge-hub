@@ -88,6 +88,13 @@ with matching IDs, but does not delete database rows absent from the backup.
 The `cantilounge_xampp.sql` file is the importable MySQL/MariaDB schema for
 local XAMPP use.
 
+For an existing database, apply the SQL in
+`migrations/20261209_paid_order_adjustments.sql` to enable audited payment
+adjustments when editing or voiding paid orders. Paid-order corrections require
+staff to complete the extra collection or full refund at the till first; the
+app records the method, GCash reference when applicable, reason, and staff
+confirmation.
+
 Managers and admins can use **Manage menu** to add drinks or food with a price,
 category, and prep station. Removing an item archives it from the POS when it
 already appears on tickets or ingredient recipes, preserving those records;
