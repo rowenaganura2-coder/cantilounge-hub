@@ -24,8 +24,14 @@ async function main() {
     throw new Error("DATABASE_URL is required; refusing to seed a local or fallback database.");
   }
   const parsedUrl = new URL(databaseUrl);
-  if (!parsedUrl.hostname.toLowerCase().endsWith("tidbcloud.com")) {
-    throw new Error("This seed script only runs against a TiDB Cloud DATABASE_URL.");
+  const cloudSqlInstanceConnectionName = process.env["CLOUD_SQL_INSTANCE_CONNECTION_NAME"]?.trim();
+  if (
+    !parsedUrl.hostname.toLowerCase().endsWith("tidbcloud.com") &&
+    !cloudSqlInstanceConnectionName
+  ) {
+    throw new Error(
+      "This seed script only runs against TiDB Cloud or a configured Cloud SQL instance.",
+    );
   }
 
   const pin = process.env["SEED_STAFF_PIN"] ?? "1234";
@@ -54,19 +60,13 @@ async function main() {
         const userId = crypto.randomUUID();
         await connection.execute(
           "INSERT INTO users (id, staff_code, full_name, password_hash, role, hourly_rate, is_active) VALUES (?, ?, ?, ?, ?, ?, 1)",
-          [
-            userId,
-            staff.staffCode,
-            staff.fullName,
-            passwordHash,
-            staff.role,
-            staff.hourlyRate,
-          ],
+          [userId, staff.staffCode, staff.fullName, passwordHash, staff.role, staff.hourlyRate],
         );
-        await connection.execute(
-          "INSERT INTO user_roles (id, user_id, role) VALUES (?, ?, ?)",
-          [crypto.randomUUID(), userId, staff.role],
-        );
+        await connection.execute("INSERT INTO user_roles (id, user_id, role) VALUES (?, ?, ?)", [
+          crypto.randomUUID(),
+          userId,
+          staff.role,
+        ]);
         return "created";
       });
 

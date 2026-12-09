@@ -2,11 +2,18 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { useMemo, useRef, useState } from "react";
-import { Download, Search, Upload } from "lucide-react";
+import { CloudDownload, CloudUpload, Download, RefreshCw, Search, Upload } from "lucide-react";
 import { z } from "zod";
 import { toast } from "sonner";
 import { mysql } from "@/integrations/mysql/client";
-import { createDatabaseBackup, restoreDatabaseBackup } from "@/lib/backup.functions";
+import {
+  createDatabaseBackup,
+  downloadGoogleDriveBackup,
+  getGoogleDriveBackupStatus,
+  listGoogleDriveBackups,
+  restoreDatabaseBackup,
+  uploadGoogleDriveBackup,
+} from "@/lib/backup.functions";
 import { hasAny } from "@/lib/staff-auth";
 import { requireRouteRoles } from "@/lib/route-access";
 import { Input } from "@/components/ui/input";
@@ -117,10 +124,24 @@ function AuditLogsPage() {
   const qc = useQueryClient();
   const createBackup = useServerFn(createDatabaseBackup);
   const restoreBackup = useServerFn(restoreDatabaseBackup);
+  const getDriveBackupStatus = useServerFn(getGoogleDriveBackupStatus);
+  const getDriveBackups = useServerFn(listGoogleDriveBackups);
+  const downloadDriveBackup = useServerFn(downloadGoogleDriveBackup);
+  const uploadDriveBackup = useServerFn(uploadGoogleDriveBackup);
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState<AuditFilter>("ALL");
   const [backupBusy, setBackupBusy] = useState(false);
   const restoreInput = useRef<HTMLInputElement>(null);
+  const { data: driveBackupStatus } = useQuery({
+    queryKey: ["google-drive-backup-status"],
+    enabled: isAdmin,
+    queryFn: () => getDriveBackupStatus(),
+  });
+  const driveBackupsQuery = useQuery({
+    queryKey: ["google-drive-backups"],
+    enabled: isAdmin && driveBackupStatus?.configured === true,
+    queryFn: () => getDriveBackups(),
+  });
   const {
     data: logs,
     error,
@@ -202,6 +223,66 @@ function AuditLogsPage() {
     } catch (error) {
       toast.error(
         `Could not create database backup: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    } finally {
+      setBackupBusy(false);
+    }
+  };
+
+  const uploadBackupToDrive = async () => {
+    if (
+      !window.confirm(
+        "Create an encrypted backup in the connected Google Drive account? It includes staff face templates. Keep the passphrase private.",
+      )
+    ) {
+      return;
+    }
+    const passphrase = window.prompt("Set a backup passphrase (at least 12 characters).");
+    if (!passphrase) return;
+    if (passphrase.length < 12) {
+      toast.error("Use a passphrase with at least 12 characters.");
+      return;
+    }
+    setBackupBusy(true);
+    try {
+      const backup = await createBackup();
+      const encrypted = await encryptBackup(backup, passphrase);
+      const result = await uploadDriveBackup({ data: { content: encrypted } });
+      toast.success(`Encrypted backup uploaded to Google Drive: ${result.name}`);
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: ["google-drive-backups"] }),
+        qc.invalidateQueries({ queryKey: ["audit-logs"] }),
+      ]);
+    } catch (error) {
+      toast.error(
+        `Could not upload Google Drive backup: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    } finally {
+      setBackupBusy(false);
+    }
+  };
+
+  const restoreFromDrive = async (file: { id: string; name: string }) => {
+    if (
+      !window.confirm(
+        `Restore ${file.name} as a merge: matching rows will be replaced, missing rows will be restored, and newer rows not in the file will not be deleted. Continue?`,
+      )
+    ) {
+      return;
+    }
+    const passphrase = window.prompt("Enter the backup passphrase.");
+    if (!passphrase) return;
+    setBackupBusy(true);
+    try {
+      const { content } = await downloadDriveBackup({ data: { fileId: file.id } });
+      const envelope = encryptedBackupSchema.parse(JSON.parse(content));
+      const backup = backupDataSchema.parse(await decryptBackup(envelope, passphrase));
+      await restoreBackup({ data: { backup } });
+      toast.success("Google Drive backup restored. Refreshing records…");
+      await qc.invalidateQueries();
+    } catch (error) {
+      toast.error(
+        `Could not restore Google Drive backup: ${error instanceof Error ? error.message : String(error)}`,
       );
     } finally {
       setBackupBusy(false);
@@ -296,6 +377,87 @@ function AuditLogsPage() {
                 {backupBusy ? "Working…" : "Restore backup"}
               </Button>
             </div>
+          </div>
+          <div className="space-y-3 border-b border-[#3A251C] p-4">
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <div>
+                <h3 className="font-semibold text-[#FAF0E6]">Google Drive backups</h3>
+                <p className="mt-1 text-xs text-[#A98D7D]">
+                  Backups are encrypted before upload. Use the same passphrase to restore them.
+                </p>
+              </div>
+              {driveBackupStatus?.configured && (
+                <div className="flex flex-col gap-2 sm:flex-row">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    disabled={backupBusy}
+                    onClick={() => void driveBackupsQuery.refetch()}
+                    className="border-[#4A3831] text-[#C8B6A6]"
+                  >
+                    <RefreshCw className="mr-2 size-4" />
+                    Refresh list
+                  </Button>
+                  <Button
+                    type="button"
+                    disabled={backupBusy}
+                    onClick={() => void uploadBackupToDrive()}
+                    className="bg-[#B85D19] text-white hover:bg-[#A34F15]"
+                  >
+                    <CloudUpload className="mr-2 size-4" />
+                    {backupBusy ? "Working…" : "Back up to Google Drive"}
+                  </Button>
+                </div>
+              )}
+            </div>
+            {!driveBackupStatus?.configured ? (
+              <p className="rounded-lg border border-amber-400/20 bg-amber-950/20 p-3 text-xs text-amber-100">
+                Google Drive is not configured. Add the Google Drive OAuth settings to the server
+                environment and restart the app.
+              </p>
+            ) : driveBackupsQuery.isError ? (
+              <p role="alert" className="text-sm text-rose-200">
+                Could not load Google Drive backups:{" "}
+                {driveBackupsQuery.error instanceof Error
+                  ? driveBackupsQuery.error.message
+                  : "Unknown error"}
+              </p>
+            ) : driveBackupsQuery.isPending ? (
+              <p className="text-sm text-[#A98D7D]">Loading cloud backups…</p>
+            ) : driveBackupsQuery.data?.length ? (
+              <ul className="divide-y divide-[#3A251C] rounded-xl border border-[#3A251C]">
+                {driveBackupsQuery.data.map((file) => (
+                  <li
+                    key={file.id}
+                    className="flex flex-col gap-3 p-3 sm:flex-row sm:items-center sm:justify-between"
+                  >
+                    <div className="min-w-0">
+                      <p className="truncate font-mono text-xs text-[#E9B988]">{file.name}</p>
+                      <p className="mt-1 text-xs text-[#A98D7D]">
+                        {file.createdTime
+                          ? new Date(file.createdTime).toLocaleString()
+                          : "Date unavailable"}
+                        {file.size ? ` · ${(Number(file.size) / (1024 * 1024)).toFixed(2)} MB` : ""}
+                      </p>
+                    </div>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      disabled={backupBusy}
+                      onClick={() => void restoreFromDrive(file)}
+                      className="shrink-0 border-[#4A3831] text-[#E9B988]"
+                    >
+                      <CloudDownload className="mr-2 size-4" />
+                      Restore
+                    </Button>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="text-sm text-[#A98D7D]">
+                No CantiLounge backups found in the connected Google Drive account yet.
+              </p>
+            )}
           </div>
           <div className="flex flex-col gap-3 border-b border-[#3A251C] p-4 md:flex-row md:items-center md:justify-between">
             <label className="relative min-w-0 flex-1">

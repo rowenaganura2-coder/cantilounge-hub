@@ -26,6 +26,27 @@ database `cantilounge_hub`, user `root`, and a blank password. If you changed
 the MySQL password or port, set `DATABASE_URL` in `.env`, using the format in
 `.env.example`.
 
+## Use Google Cloud SQL
+
+The app can connect to a Cloud SQL for MySQL instance from Cloud Run. In
+`DATABASE_URL`, set the database name, user, and password. Also set
+`CLOUD_SQL_INSTANCE_CONNECTION_NAME` to the instance's
+`project:region:instance` connection name. When this variable is set, the app
+connects through Cloud Run's `/cloudsql/` socket; the URL's host and port are
+ignored. Store production credentials in Secret Manager, attach the Cloud SQL
+instance to the Cloud Run service, and grant the service's runtime service
+account the **Cloud SQL Client** role.
+
+For local development on Windows, run the [Cloud SQL Auth Proxy](https://cloud.google.com/sql/docs/mysql/sql-proxy)
+and point `DATABASE_URL` to its local TCP port instead. Leave
+`CLOUD_SQL_INSTANCE_CONNECTION_NAME` unset locally.
+
+Cloud SQL is a separate database from TiDB Cloud and XAMPP. Create the
+`cantilounge_hub` database, import the schema and required migrations, and
+migrate existing staff and application data before switching the app to it.
+Do not run the staff seed script against a fresh database until an active
+OWNER or ADMIN account has been created.
+
 ## 3. Start the app
 
 ```sh

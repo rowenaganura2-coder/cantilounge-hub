@@ -369,7 +369,7 @@ function ClockPage() {
   const totalPages = Math.ceil(totalLogs / pageSize);
 
   return (
-    <div className="mx-auto max-w-6xl p-4 text-[#FAF0E6] sm:p-6">
+    <div className="mx-auto min-w-0 max-w-6xl p-4 text-[#FAF0E6] sm:p-6">
       <header className="mb-6">
         <p className="flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.2em] text-[#B85D19]">
           <ScanFace className="size-4" />
@@ -377,8 +377,8 @@ function ClockPage() {
         </p>
         <h1 className="mt-2 text-4xl">Time Clock</h1>
       </header>
-      <div className="grid gap-5 lg:grid-cols-[minmax(0,1.1fr)_minmax(18rem,0.9fr)]">
-        <section className="rounded-3xl border border-[#3A251C] bg-[#1C120E] p-4 sm:p-6">
+      <div className="grid min-w-0 grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1.1fr)_minmax(18rem,0.9fr)]">
+        <section className="min-w-0 rounded-3xl border border-[#3A251C] bg-[#1C120E] p-4 sm:p-6">
           <div className="relative aspect-video overflow-hidden rounded-2xl border border-[#4A3831] bg-[#120B09]">
             <video
               ref={videoRef}
@@ -553,8 +553,8 @@ function ClockPage() {
           )}
         </section>
 
-        <section className="rounded-3xl border border-[#3A251C] bg-[#1C120E] p-4 sm:p-6">
-          <div className="font-mono text-5xl font-bold tabular text-[#E9B988]">
+        <section className="min-w-0 rounded-3xl border border-[#3A251C] bg-[#1C120E] p-4 sm:p-6">
+          <div className="min-w-0 font-mono text-3xl font-bold tabular text-[#E9B988] sm:text-5xl">
             {now.toLocaleTimeString("en-PH", {
               timeZone: "Asia/Manila",
               hour: "2-digit",

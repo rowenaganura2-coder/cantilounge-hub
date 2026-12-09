@@ -28,12 +28,7 @@ const backupSchema = z.object({
 
 type JsonRecord = Record<string, unknown> & import("mysql2/promise").RowDataPacket;
 type Serializable =
-  | string
-  | number
-  | boolean
-  | null
-  | Serializable[]
-  | { [key: string]: Serializable };
+  string | number | boolean | null | Serializable[] | { [key: string]: Serializable };
 type SerializableRecord = { [key: string]: Serializable };
 
 function requireAdmin(roles: string[]) {
@@ -46,7 +41,8 @@ export const createDatabaseBackup = createServerFn({ method: "POST" })
   .middleware([requireMysqlAuth])
   .handler(async ({ context }) => {
     requireAdmin(context.roles);
-    const { execute, identifier, queryRows, sqlValue } = await import("@/integrations/mysql/db.server");
+    const { execute, identifier, queryRows, sqlValue } =
+      await import("@/integrations/mysql/db.server");
     const tables: Record<string, SerializableRecord[]> = {};
     for (const table of tableNames) {
       tables[table] = JSON.parse(
@@ -71,12 +67,61 @@ export const createDatabaseBackup = createServerFn({ method: "POST" })
     };
   });
 
+export const getGoogleDriveBackupStatus = createServerFn({ method: "GET" })
+  .middleware([requireMysqlAuth])
+  .handler(async ({ context }) => {
+    requireAdmin(context.roles);
+    return {
+      configured: Boolean(
+        process.env["GOOGLE_DRIVE_CLIENT_ID"] &&
+        process.env["GOOGLE_DRIVE_CLIENT_SECRET"] &&
+        process.env["GOOGLE_DRIVE_REFRESH_TOKEN"],
+      ),
+    };
+  });
+
+export const listGoogleDriveBackups = createServerFn({ method: "GET" })
+  .middleware([requireMysqlAuth])
+  .handler(async ({ context }) => {
+    requireAdmin(context.roles);
+    const { listGoogleDriveBackups: list } = await import("./google-drive-backup.server");
+    return list();
+  });
+
+export const uploadGoogleDriveBackup = createServerFn({ method: "POST" })
+  .middleware([requireMysqlAuth])
+  .validator((input) =>
+    z
+      .object({
+        content: z
+          .string()
+          .min(1)
+          .max(50 * 1024 * 1024),
+      })
+      .parse(input),
+  )
+  .handler(async ({ data, context }) => {
+    requireAdmin(context.roles);
+    const { uploadGoogleDriveBackup: upload } = await import("./google-drive-backup.server");
+    return upload(data.content);
+  });
+
+export const downloadGoogleDriveBackup = createServerFn({ method: "GET" })
+  .middleware([requireMysqlAuth])
+  .validator((input) => z.object({ fileId: z.string().min(1).max(200) }).parse(input))
+  .handler(async ({ data, context }) => {
+    requireAdmin(context.roles);
+    const { downloadGoogleDriveBackup: download } = await import("./google-drive-backup.server");
+    return { content: await download(data.fileId) };
+  });
+
 export const restoreDatabaseBackup = createServerFn({ method: "POST" })
   .middleware([requireMysqlAuth])
   .validator((input) => z.object({ backup: backupSchema }).parse(input))
   .handler(async ({ data, context }) => {
     requireAdmin(context.roles);
-    const { identifier, sqlValue, withTransaction } = await import("@/integrations/mysql/db.server");
+    const { identifier, sqlValue, withTransaction } =
+      await import("@/integrations/mysql/db.server");
     await withTransaction(async (connection) => {
       const restoreOrder = [
         "users",
@@ -99,15 +144,19 @@ export const restoreDatabaseBackup = createServerFn({ method: "POST" })
         for (const row of rows) {
           const columns = Object.keys(row);
           if (columns.length === 0) continue;
-          const mutableColumns = columns.filter((column) => column !== "id" && column !== "user_id");
-          const updates = table === "audit_logs" || table === "order_audit_logs"
-            ? "id = VALUES(id)"
-            : mutableColumns.length
-              ? mutableColumns.map((column) => `${identifier(column)} = VALUES(${identifier(column)})`).join(", ")
-              : `${identifier(columns[0]!)} = VALUES(${identifier(columns[0]!)})`;
-          const insert = table === "audit_logs" || table === "order_audit_logs"
-            ? "INSERT IGNORE"
-            : "INSERT";
+          const mutableColumns = columns.filter(
+            (column) => column !== "id" && column !== "user_id",
+          );
+          const updates =
+            table === "audit_logs" || table === "order_audit_logs"
+              ? "id = VALUES(id)"
+              : mutableColumns.length
+                ? mutableColumns
+                    .map((column) => `${identifier(column)} = VALUES(${identifier(column)})`)
+                    .join(", ")
+                : `${identifier(columns[0]!)} = VALUES(${identifier(columns[0]!)})`;
+          const insert =
+            table === "audit_logs" || table === "order_audit_logs" ? "INSERT IGNORE" : "INSERT";
           await connection.execute(
             `${insert} INTO ${identifier(table)} (${columns.map(identifier).join(", ")}) VALUES (${columns.map(() => "?").join(", ")}) ON DUPLICATE KEY UPDATE ${updates}`,
             columns.map((column) => sqlValue(row[column])),
@@ -116,7 +165,11 @@ export const restoreDatabaseBackup = createServerFn({ method: "POST" })
       }
       await connection.execute(
         "INSERT INTO audit_logs (id, actor_user_id, actor_role, action_type, entity_type, entity_label, new_value) VALUES (UUID(), ?, ?, 'DATABASE_RESTORED', 'DATABASE', 'Application data', ?)",
-        [context.userId, context.roles[0] ?? "ADMIN", JSON.stringify({ source_version: data.backup.version })],
+        [
+          context.userId,
+          context.roles[0] ?? "ADMIN",
+          JSON.stringify({ source_version: data.backup.version }),
+        ],
       );
     });
     return { restored: true };

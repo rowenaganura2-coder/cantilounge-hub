@@ -28,8 +28,13 @@ let pool: Pool | undefined;
 
 export function getPool() {
   if (pool) return pool;
+  const cloudSqlInstanceConnectionName = process.env["CLOUD_SQL_INSTANCE_CONNECTION_NAME"]?.trim();
+  const databaseUrl = process.env["DATABASE_URL"]?.trim();
+  if (cloudSqlInstanceConnectionName && !databaseUrl) {
+    throw new Error("DATABASE_URL is required when CLOUD_SQL_INSTANCE_CONNECTION_NAME is set.");
+  }
   const uri =
-    process.env["DATABASE_URL"] ??
+    databaseUrl ??
     (process.env["NODE_ENV"] === "production"
       ? undefined
       : "mysql://root@127.0.0.1:3306/cantilounge_hub");
@@ -43,13 +48,18 @@ export function getPool() {
     throw new Error("DATABASE_URL must use the mysql:// or mariadb:// scheme.");
   }
   const useSsl =
-    parsed.hostname.endsWith("tidbcloud.com") ||
-    parsed.searchParams.get("ssl") === "true" ||
-    parsed.searchParams.get("ssl-mode") === "REQUIRED";
+    !cloudSqlInstanceConnectionName &&
+    (parsed.hostname.endsWith("tidbcloud.com") ||
+      parsed.searchParams.get("ssl") === "true" ||
+      parsed.searchParams.get("ssl-mode") === "REQUIRED");
 
   pool = createPool({
-    host: parsed.hostname,
-    port: parsed.port ? Number(parsed.port) : 3306,
+    ...(cloudSqlInstanceConnectionName
+      ? { socketPath: `/cloudsql/${cloudSqlInstanceConnectionName}` }
+      : {
+          host: parsed.hostname,
+          port: parsed.port ? Number(parsed.port) : 3306,
+        }),
     user: decodeURIComponent(parsed.username),
     password: decodeURIComponent(parsed.password),
     database: decodeURIComponent(parsed.pathname.replace(/^\/+/, "")),

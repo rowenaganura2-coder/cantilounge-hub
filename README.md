@@ -68,6 +68,12 @@ transaction reference is optional. Cash checkout records the amount received.
 
 ## Production, email alerts and database backups
 
+For Cloud Run with Cloud SQL for MySQL, set `DATABASE_URL` with the database
+name and credentials, attach the Cloud SQL instance to the service, and set
+`CLOUD_SQL_INSTANCE_CONNECTION_NAME` to its `project:region:instance` name. The
+app connects through Cloud Run's `/cloudsql/` socket. See [RUN.md](./RUN.md)
+for local proxy and database migration notes.
+
 Railway uses the Node server bundle built by `bun run build`; `scripts/start.mjs`
 binds to Railway's `PORT` and falls back to `8080`. Configure values from
 `.env.example` in Railway's Variables tab. Configure a network-reachable MySQL
@@ -87,6 +93,23 @@ its passphrase. Restore is a merge: it restores missing rows and replaces rows
 with matching IDs, but does not delete database rows absent from the backup.
 The `cantilounge_xampp.sql` file is the importable MySQL/MariaDB schema for
 local XAMPP use.
+
+To enable manual Google Drive backups, enable the Google Drive API in a Google
+Cloud project and create OAuth credentials for the Google account that will
+store the backups. Configure an OAuth consent screen and OAuth client, then use
+the OAuth 2.0 Playground with your own client credentials and the
+`https://www.googleapis.com/auth/drive.file` scope to grant access and obtain a
+refresh token. For the Playground flow, add
+`https://developers.google.com/oauthplayground` as an authorized redirect URI
+for the OAuth client. Set `GOOGLE_DRIVE_CLIENT_ID`,
+`GOOGLE_DRIVE_CLIENT_SECRET`, and `GOOGLE_DRIVE_REFRESH_TOKEN` in the server
+environment (never use a `VITE_` prefix), then restart or redeploy. The app
+creates a `CantiLounge Backups` folder in that account. The Audit page can then
+upload encrypted backups and list/restore them; the backup passphrase is never
+sent to Google Drive or stored by the app. Protect the OAuth refresh token as
+a secret. OAuth consent apps left in Google's Testing status may have refresh
+tokens that expire; publish/configure the consent screen appropriately for
+ongoing use.
 
 For an existing database, apply the SQL in
 `migrations/20261209_paid_order_adjustments.sql` to enable audited payment
