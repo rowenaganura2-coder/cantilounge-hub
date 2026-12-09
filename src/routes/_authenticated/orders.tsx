@@ -928,7 +928,7 @@ function OrderHistoryPage({ staffMode = false }: { staffMode?: boolean }) {
               <p className="px-4 pt-3 text-xs text-[#A98D7D] sm:hidden">
                 Swipe left or right to see all order details.
               </p>
-              <table className="w-max min-w-[1180px] text-left text-sm">
+              <table className="w-full min-w-[1180px] text-left text-sm">
                 <thead className="bg-[#241712]/80 text-[10px] uppercase tracking-[0.16em] text-[#C8B6A6]">
                   <tr>
                     <th className="px-5 py-3 font-semibold">Order</th>
@@ -940,7 +940,9 @@ function OrderHistoryPage({ staffMode = false }: { staffMode?: boolean }) {
                     <th className="px-5 py-3 font-semibold">Status</th>
                     <th className="px-5 py-3 text-right font-semibold">Total</th>
                     {canManageOpenOrders && (
-                      <th className="px-5 py-3 text-right font-semibold">Actions</th>
+                      <th className="whitespace-nowrap px-5 py-3 text-right font-semibold">
+                        Actions
+                      </th>
                     )}
                   </tr>
                 </thead>
@@ -994,7 +996,7 @@ function OrderHistoryPage({ staffMode = false }: { staffMode?: boolean }) {
                                     .join(", ") || "No active items"}
                           </span>
                         </td>
-                        <td className="px-5 py-3">
+                        <td className="whitespace-nowrap px-5 py-3">
                           <span className="rounded-full border border-[#D4A373]/25 bg-[#D4A373]/10 px-2 py-1 text-[10px] font-semibold text-[#E9B988]">
                             {order?.settled_at
                               ? order?.payment_method === "GCASH"
@@ -1351,13 +1353,16 @@ function OrderHistoryPage({ staffMode = false }: { staffMode?: boolean }) {
         <DialogContent className="border-[#3A261D] bg-[#1C120E] text-[#FAF0E6] sm:max-w-md">
           <DialogHeader>
             <DialogTitle className="font-display text-2xl">
-              Delete order #{voidingOrder?.order_number}?
+              Are you sure you want to delete this order?
             </DialogTitle>
           </DialogHeader>
+          <p className="text-sm font-semibold text-[#FAF0E6]">
+            Order #{voidingOrder?.order_number}
+          </p>
           <p className="text-sm text-[#C8B6A6]">
             {voidingOrder?.settled_at
-              ? `This marks the ticket as void and keeps it in history for audit. Complete a full ${peso(Number(voidingOrder.total_amount))} refund first; completed items will not be returned to stock.`
-              : "This marks the ticket as void, restores stock, and keeps the record in order history for audit."}
+              ? `This will void the ticket and keep it in history for audit. Complete the full ${peso(Number(voidingOrder.total_amount))} refund first. Completed items will not be returned to stock.`
+              : "This will void the ticket, restore stock, and keep the record in order history for audit."}
           </p>
           <label className="space-y-2 text-sm">
             <span>Reason for void</span>
@@ -1441,7 +1446,7 @@ function OrderHistoryPage({ staffMode = false }: { staffMode?: boolean }) {
               onClick={voidTicket}
               className="bg-rose-800 text-white hover:bg-rose-700"
             >
-              {savingVoid ? "Voiding…" : "Delete Order"}
+              {savingVoid ? "Voiding…" : "Yes, Delete Order"}
             </Button>
           </DialogFooter>
         </DialogContent>
