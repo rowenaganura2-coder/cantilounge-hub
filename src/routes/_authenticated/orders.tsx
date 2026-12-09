@@ -703,7 +703,7 @@ function OrderHistoryPage({ staffMode = false }: { staffMode?: boolean }) {
           <h1 className="font-display text-4xl text-[#FAF0E6] sm:text-5xl">Order History</h1>
           <p className="mt-2 text-sm text-[#C8B6A6]">
             {staffMode
-              ? "Review order history and manage open tickets."
+              ? "Review order history. Edit or delete (void) unpaid tickets; paid orders are protected."
               : "Daily sales, tender reconciliation, shift totals, and open-ticket history."}
           </p>
         </header>
@@ -814,7 +814,9 @@ function OrderHistoryPage({ staffMode = false }: { staffMode?: boolean }) {
           <div className="flex items-end justify-between gap-3 border-b border-[#4A3831] p-4 sm:p-6">
             <div>
               <h2 className="font-display text-2xl text-[#FAF0E6]">Orders for {selectedDay}</h2>
-              <p className="mt-1 text-xs text-[#C8B6A6]">Chronological · paid and unpaid tickets</p>
+              <p className="mt-1 text-xs text-[#C8B6A6]">
+                Select a ticket to view it. Unpaid tickets can be edited or deleted (voided).
+              </p>
             </div>
             <div className="flex items-center gap-3">
               <span className="text-xs text-[#8B7367]">{visibleOrders.length} orders</span>
@@ -1100,7 +1102,7 @@ function OrderHistoryPage({ staffMode = false }: { staffMode?: boolean }) {
                       onClick={() => setVoidingOrder(selectedOrder)}
                       className="border-rose-400/40 text-rose-200 hover:bg-rose-950/40"
                     >
-                      Void Ticket
+                      Delete Order
                     </Button>
                   </div>
                 )}
@@ -1177,11 +1179,12 @@ function OrderHistoryPage({ staffMode = false }: { staffMode?: boolean }) {
         <DialogContent className="border-[#3A261D] bg-[#1C120E] text-[#FAF0E6] sm:max-w-md">
           <DialogHeader>
             <DialogTitle className="font-display text-2xl">
-              Void ticket #{voidingOrder?.order_number}
+              Delete order #{voidingOrder?.order_number}?
             </DialogTitle>
           </DialogHeader>
           <p className="text-sm text-[#C8B6A6]">
-            This cancels the ticket and excludes it from collected sales totals.
+            This marks the ticket as void, excludes it from collected sales totals, restores stock,
+            and keeps the record in order history for audit. Paid orders cannot be deleted.
           </p>
           <label className="space-y-2 text-sm">
             <span>Reason for void</span>
@@ -1211,7 +1214,7 @@ function OrderHistoryPage({ staffMode = false }: { staffMode?: boolean }) {
               onClick={voidTicket}
               className="bg-rose-800 text-white hover:bg-rose-700"
             >
-              {savingVoid ? "Voiding…" : "Void Ticket"}
+              {savingVoid ? "Voiding…" : "Delete Order"}
             </Button>
           </DialogFooter>
         </DialogContent>
