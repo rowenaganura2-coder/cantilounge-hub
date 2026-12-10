@@ -14,8 +14,10 @@ type FaceRecord = {
   descriptor: number[] | string;
 } & import("mysql2/promise").RowDataPacket;
 
+const faceMatchThreshold = 0.48;
+
 function storedDescriptor(value: FaceRecord["descriptor"]): number[] | null {
-  const parsed = typeof value === "string" ? JSON.parse(value) as unknown : value;
+  const parsed = typeof value === "string" ? (JSON.parse(value) as unknown) : value;
   if (!Array.isArray(parsed) || parsed.length !== 128) return null;
   if (!parsed.every((part) => typeof part === "number" && Number.isFinite(part))) return null;
   return parsed;
@@ -32,6 +34,16 @@ function distance(left: number[], right: number[]) {
   return Math.sqrt(total);
 }
 
+export function isFaceAlreadyEnrolled(
+  descriptor: number[],
+  faceRecords: Pick<FaceRecord, "descriptor">[],
+) {
+  return faceRecords.some((record) => {
+    const saved = storedDescriptor(record.descriptor);
+    return saved !== null && distance(descriptor, saved) <= faceMatchThreshold;
+  });
+}
+
 async function findMatch(descriptor: number[], userId: string) {
   const { queryRows } = await import("@/integrations/mysql/db.server");
   const faceRecords = await queryRows<FaceRecord>(
@@ -45,12 +57,13 @@ async function findMatch(descriptor: number[], userId: string) {
     })
     .sort((a, b) => a.distance - b.distance);
   const best = matches[0];
-  if (!best || best.distance > 0.48) return null;
+  if (!best || best.distance > faceMatchThreshold) return null;
   if (matches[1] && matches[1].distance - best.distance < 0.04) return null;
-  const profiles = await queryRows<{ id: string; full_name: string } & import("mysql2/promise").RowDataPacket>(
-    "SELECT id, full_name FROM users WHERE id = ? AND is_active = TRUE LIMIT 1",
-    [best.profile.user_id],
-  );
+  const profiles = await queryRows<
+    { id: string; full_name: string } & import("mysql2/promise").RowDataPacket
+  >("SELECT id, full_name FROM users WHERE id = ? AND is_active = TRUE LIMIT 1", [
+    best.profile.user_id,
+  ]);
   return profiles[0] ?? null;
 }
 
@@ -58,7 +71,13 @@ export const saveFaceEnrollment = createServerFn({ method: "POST" })
   .middleware([requireMysqlAuth])
   .validator((input) => z.object({ descriptor: descriptorInput }).parse(input))
   .handler(async ({ data, context }) => {
-    const { execute } = await import("@/integrations/mysql/db.server");
+    const { execute, queryRows } = await import("@/integrations/mysql/db.server");
+    const faceRecords = await queryRows<FaceRecord>(
+      "SELECT user_id, descriptor FROM staff_face_descriptors",
+    );
+    if (isFaceAlreadyEnrolled(data.descriptor, faceRecords)) {
+      throw new Error("This face is already enrolled to a staff account.");
+    }
     await execute(
       "INSERT INTO staff_face_descriptors (user_id, descriptor, enrolled_at) VALUES (?, ?, CURRENT_TIMESTAMP(3)) ON DUPLICATE KEY UPDATE descriptor = VALUES(descriptor), enrolled_at = VALUES(enrolled_at)",
       [context.userId, JSON.stringify(data.descriptor)],
@@ -124,19 +143,21 @@ export const recordAdminPinOverride = createServerFn({ method: "POST" })
       throw new Error("Only an admin can authorize a PIN override.");
     }
     const { queryRows } = await import("@/integrations/mysql/db.server");
-    const adminRows = await queryRows<{ password_hash: string } & import("mysql2/promise").RowDataPacket>(
-      "SELECT password_hash FROM users WHERE id = ? AND is_active = TRUE LIMIT 1",
-      [context.userId],
-    );
+    const adminRows = await queryRows<
+      { password_hash: string } & import("mysql2/promise").RowDataPacket
+    >("SELECT password_hash FROM users WHERE id = ? AND is_active = TRUE LIMIT 1", [
+      context.userId,
+    ]);
     const admin = adminRows[0];
     const { verifyPin } = await import("@/integrations/mysql/auth.server");
     if (!admin || !(await verifyPin(data.adminPin, admin.password_hash))) {
       throw new Error("Admin PIN verification failed.");
     }
-    const targets = await queryRows<{ id: string; full_name: string } & import("mysql2/promise").RowDataPacket>(
-      "SELECT id, full_name FROM users WHERE id = ? AND is_active = TRUE LIMIT 1",
-      [data.targetUserId],
-    );
+    const targets = await queryRows<
+      { id: string; full_name: string } & import("mysql2/promise").RowDataPacket
+    >("SELECT id, full_name FROM users WHERE id = ? AND is_active = TRUE LIMIT 1", [
+      data.targetUserId,
+    ]);
     const target = targets[0];
     if (!target) throw new Error("Could not find active staff member.");
     const { runMysqlRpc } = await import("@/integrations/mysql/rpc.server");

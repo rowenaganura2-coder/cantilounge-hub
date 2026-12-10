@@ -31,6 +31,24 @@ export const Route = createFileRoute("/_authenticated/clock")({
 type FaceCandidate = { fullName: string; role: string; clockedIn: boolean };
 type FaceApi = typeof import("@vladmandic/face-api");
 
+let faceModelsLoad: Promise<void> | null = null;
+
+function loadFaceModels(faceapi: FaceApi) {
+  if (!faceModelsLoad) {
+    faceModelsLoad = Promise.all([
+      faceapi.nets.tinyFaceDetector.loadFromUri("/models"),
+      faceapi.nets.faceLandmark68TinyNet.loadFromUri("/models"),
+      faceapi.nets.faceRecognitionNet.loadFromUri("/models"),
+    ])
+      .then(() => undefined)
+      .catch((error: unknown) => {
+        faceModelsLoad = null;
+        throw error;
+      });
+  }
+  return faceModelsLoad;
+}
+
 const fmt = (d: string) =>
   new Date(d).toLocaleString("en-PH", {
     timeZone: "Asia/Manila",
@@ -178,11 +196,7 @@ function ClockPage() {
           videoRef.current.srcObject = stream;
           await videoRef.current.play();
         }
-        await Promise.all([
-          faceapi.nets.tinyFaceDetector.loadFromUri("/models"),
-          faceapi.nets.faceLandmark68TinyNet.loadFromUri("/models"),
-          faceapi.nets.faceRecognitionNet.loadFromUri("/models"),
-        ]);
+        await loadFaceModels(faceapi);
         if (!cancelled) setModelsReady(true);
       } catch (error) {
         if (!cancelled) {
@@ -286,6 +300,10 @@ function ClockPage() {
         }
         setFaceDetected(true);
         descriptorRef.current = Array.from(result.descriptor);
+        if (!blinked) {
+          setCandidate(null);
+          return;
+        }
         const match = await matchFace({ data: { descriptor: descriptorRef.current } });
         if (!cancelled) setCandidate(match);
       } catch (error) {
@@ -304,7 +322,7 @@ function ClockPage() {
       clearInterval(timer);
       matchingRef.current = false;
     };
-  }, [cameraOn, matchFace, modelsReady]);
+  }, [blinked, cameraOn, matchFace, modelsReady]);
 
   const actWithFace = async () => {
     if (!candidate || !descriptorRef.current || !blinked || attendanceBusy) return;
