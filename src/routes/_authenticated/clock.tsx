@@ -2,7 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { useEffect, useRef, useState } from "react";
-import { Camera, CameraOff, ScanFace, ShieldCheck, Trash2 } from "lucide-react";
+import { Camera, CameraOff, Download, ScanFace, ShieldCheck, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { mysql } from "@/integrations/mysql/client";
 import { advanceBlinkState } from "@/lib/face-blink";
@@ -32,6 +32,16 @@ export const Route = createFileRoute("/_authenticated/clock")({
 });
 
 type FaceCandidate = { fullName: string; role: string; clockedIn: boolean };
+type AttendanceExportRow = {
+  staff_profiles?: { full_name: string } | null;
+  clock_in: string;
+  clock_out: string | null;
+  break_minutes: number;
+  total_hours: number | null;
+  overtime_min: number;
+  is_late: boolean;
+  verification_method: string;
+};
 type FaceApi = typeof import("@vladmandic/face-api");
 
 let faceModelsLoad: Promise<void> | null = null;
@@ -76,6 +86,26 @@ function manilaTodayBounds() {
   };
 }
 
+function csvCell(value: unknown) {
+  const text = value === null || value === undefined ? "" : String(value);
+  const safeText = /^[\t\r ]*[=+\-@]/.test(text) ? `'${text}` : text;
+  return `"${safeText.replace(/"/g, '""')}"`;
+}
+
+function manilaTimestamp(value: string | null) {
+  if (!value) return "";
+  return new Date(value).toLocaleString("en-PH", {
+    timeZone: "Asia/Manila",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hour12: false,
+  });
+}
+
 function eyeAspectRatio(eye: { x: number; y: number }[]) {
   const length = (a: number, b: number) => {
     const left = eye[a];
@@ -110,6 +140,7 @@ function ClockPage() {
   const [faceBusy, setFaceBusy] = useState(false);
   const [faceEnrollmentBusy, setFaceEnrollmentBusy] = useState(false);
   const [attendanceBusy, setAttendanceBusy] = useState(false);
+  const [attendanceExportBusy, setAttendanceExportBusy] = useState(false);
   const [overrideOpen, setOverrideOpen] = useState(false);
   const [overrideTarget, setOverrideTarget] = useState("");
   const [adminPin, setAdminPin] = useState("");
@@ -424,6 +455,81 @@ function ClockPage() {
     }
   };
 
+  const exportAttendance = async () => {
+    setAttendanceExportBusy(true);
+    try {
+      const batchSize = 500;
+      const rows: AttendanceExportRow[] = [];
+      for (let offset = 0; ; offset += batchSize) {
+        let request = mysql
+          .from("attendance_logs")
+          .select(
+            "clock_in, clock_out, break_minutes, total_hours, overtime_min, is_late, verification_method, staff_profiles(full_name)",
+          )
+          .gte("clock_in", bounds.start)
+          .lt("clock_in", bounds.end)
+          .order("clock_in", { ascending: false });
+        if (!isMgr) request = request.eq("user_id", staff.userId);
+        const { data, error } = await request.range(offset, offset + batchSize - 1);
+        if (error) throw error;
+        rows.push(...data);
+        if (data.length < batchSize) break;
+      }
+
+      if (rows.length === 0) {
+        toast.info("There are no attendance records to export today.");
+        return;
+      }
+
+      const headers = [
+        "Staff",
+        "Clock In",
+        "Clock Out",
+        "Break Minutes",
+        "Total Hours",
+        "Overtime Minutes",
+        "Late",
+        "Verification",
+      ];
+      const csvRows = rows.map((row) =>
+        [
+          isMgr ? (row.staff_profiles?.full_name ?? "Unknown") : staff.fullName,
+          manilaTimestamp(row.clock_in),
+          manilaTimestamp(row.clock_out),
+          row.break_minutes,
+          row.total_hours,
+          row.overtime_min,
+          row.is_late ? "Yes" : "No",
+          row.verification_method,
+        ]
+          .map(csvCell)
+          .join(","),
+      );
+      const csv = [headers.map(csvCell).join(","), ...csvRows].join("\r\n");
+      const blob = new Blob(["\uFEFF", csv], { type: "text/csv;charset=utf-8" });
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement("a");
+      const parts = new Intl.DateTimeFormat("en-CA", {
+        timeZone: "Asia/Manila",
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit",
+      }).formatToParts(new Date());
+      const dateParts = Object.fromEntries(parts.map((part) => [part.type, part.value]));
+      anchor.href = url;
+      anchor.download = `cantilounge-attendance-${dateParts["year"]}-${dateParts["month"]}-${dateParts["day"]}.csv`;
+      anchor.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      toast.success(`Exported ${rows.length} attendance record${rows.length === 1 ? "" : "s"}.`);
+    } catch (error) {
+      toast.error(
+        `Could not export attendance: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    } finally {
+      setAttendanceExportBusy(false);
+    }
+  };
+
   const logs = attendancePage?.logs;
   const totalLogs = attendancePage?.count ?? 0;
   const totalPages = Math.ceil(totalLogs / pageSize);
@@ -656,9 +762,19 @@ function ClockPage() {
               day: "numeric",
             })}
           </p>
-          <h2 className="mb-3 mt-8 text-xl">
-            {isMgr ? "Today's team shift log" : "Today's shift log"}
-          </h2>
+          <div className="mb-3 mt-8 flex flex-wrap items-center justify-between gap-3">
+            <h2 className="text-xl">{isMgr ? "Today's team shift log" : "Today's shift log"}</h2>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={attendanceExportBusy || attendancePending || totalLogs === 0}
+              onClick={() => void exportAttendance()}
+              className="border-[#4A3831] text-[#E9B988]"
+            >
+              <Download className="mr-2 size-4" />
+              {attendanceExportBusy ? "Exporting…" : "Export today's CSV"}
+            </Button>
+          </div>
           <div className="overflow-x-auto rounded-xl border border-[#3A251C]">
             {attendanceError ? (
               <p role="alert" className="p-4 text-sm text-destructive">
