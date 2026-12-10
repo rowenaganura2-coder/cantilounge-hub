@@ -2,15 +2,17 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { useEffect, useRef, useState } from "react";
-import { Camera, CameraOff, ScanFace, ShieldCheck } from "lucide-react";
+import { Camera, CameraOff, ScanFace, ShieldCheck, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { mysql } from "@/integrations/mysql/client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
   matchStaffFace,
+  getFaceEnrollmentStatus,
   recordAdminPinOverride,
   recordFaceAttendance,
+  removeFaceEnrollment,
   saveFaceEnrollment,
 } from "@/lib/attendance.functions";
 import { hasAny } from "@/lib/staff-auth";
@@ -91,6 +93,8 @@ function ClockPage() {
   const qc = useQueryClient();
   const matchFace = useServerFn(matchStaffFace);
   const saveEnrollment = useServerFn(saveFaceEnrollment);
+  const getEnrollmentStatus = useServerFn(getFaceEnrollmentStatus);
+  const removeEnrollment = useServerFn(removeFaceEnrollment);
   const recordFace = useServerFn(recordFaceAttendance);
   const pinOverride = useServerFn(recordAdminPinOverride);
   const [now, setNow] = useState(() => new Date());
@@ -103,6 +107,7 @@ function ClockPage() {
   const [candidate, setCandidate] = useState<FaceCandidate | null>(null);
   const [blinked, setBlinked] = useState(false);
   const [faceBusy, setFaceBusy] = useState(false);
+  const [faceEnrollmentBusy, setFaceEnrollmentBusy] = useState(false);
   const [attendanceBusy, setAttendanceBusy] = useState(false);
   const [overrideOpen, setOverrideOpen] = useState(false);
   const [overrideTarget, setOverrideTarget] = useState("");
@@ -118,6 +123,11 @@ function ClockPage() {
   const openEyeRatioRef = useRef<number | null>(null);
   const pageSize = 50;
   const bounds = manilaTodayBounds();
+
+  const faceEnrollmentQuery = useQuery({
+    queryKey: ["face-enrollment", staff.userId],
+    queryFn: () => getEnrollmentStatus(),
+  });
 
   useEffect(() => {
     const timer = setInterval(() => setNow(new Date()), 1000);
@@ -353,8 +363,36 @@ function ClockPage() {
     try {
       await saveEnrollment({ data: { descriptor: descriptorRef.current } });
       toast.success("Face ID enrollment saved for your staff profile.");
+      await qc.invalidateQueries({ queryKey: ["face-enrollment", staff.userId] });
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Could not save face enrollment.");
+    }
+  };
+
+  const unenrollCurrentFace = async () => {
+    if (
+      !window.confirm(
+        "Remove your face enrollment? You will need to enroll again before using face recognition for attendance.",
+      )
+    ) {
+      return;
+    }
+    setFaceEnrollmentBusy(true);
+    try {
+      const result = await removeEnrollment();
+      if (result.removed) {
+        setCameraOn(false);
+        setCandidate(null);
+        setBlinked(false);
+        toast.success("Your face enrollment was removed.");
+      } else {
+        toast.success("No face enrollment was found for your account.");
+      }
+      await qc.invalidateQueries({ queryKey: ["face-enrollment", staff.userId] });
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Could not remove face enrollment.");
+    } finally {
+      setFaceEnrollmentBusy(false);
     }
   };
 
@@ -463,7 +501,27 @@ function ClockPage() {
                 Enroll my face
               </Button>
             )}
+            {faceEnrollmentQuery.data?.enrolled && (
+              <Button
+                type="button"
+                variant="outline"
+                disabled={faceEnrollmentBusy}
+                onClick={() => void unenrollCurrentFace()}
+                className="border-rose-400/40 text-rose-200 hover:bg-rose-950/30"
+              >
+                <Trash2 className="mr-2 size-4" />
+                {faceEnrollmentBusy ? "Removing…" : "Unenroll face"}
+              </Button>
+            )}
           </div>
+          {faceEnrollmentQuery.isError && (
+            <p role="alert" className="mt-3 text-sm text-rose-200">
+              Could not check face enrollment:{" "}
+              {faceEnrollmentQuery.error instanceof Error
+                ? faceEnrollmentQuery.error.message
+                : "Unknown error"}
+            </p>
+          )}
           <div className="mt-4 min-h-32 rounded-2xl border border-[#3A251C] bg-[#120B09] p-4">
             {candidate ? (
               <>

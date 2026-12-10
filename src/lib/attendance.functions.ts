@@ -85,6 +85,27 @@ export const saveFaceEnrollment = createServerFn({ method: "POST" })
     return { saved: true };
   });
 
+export const getFaceEnrollmentStatus = createServerFn({ method: "GET" })
+  .middleware([requireMysqlAuth])
+  .handler(async ({ context }) => {
+    const { queryRows } = await import("@/integrations/mysql/db.server");
+    const records = await queryRows<Pick<FaceRecord, "user_id">>(
+      "SELECT user_id FROM staff_face_descriptors WHERE user_id = ? LIMIT 1",
+      [context.userId],
+    );
+    return { enrolled: records.length > 0 };
+  });
+
+export const removeFaceEnrollment = createServerFn({ method: "POST" })
+  .middleware([requireMysqlAuth])
+  .handler(async ({ context }) => {
+    const { execute } = await import("@/integrations/mysql/db.server");
+    const result = await execute("DELETE FROM staff_face_descriptors WHERE user_id = ?", [
+      context.userId,
+    ]);
+    return { removed: result.affectedRows > 0 };
+  });
+
 export const matchStaffFace = createServerFn({ method: "POST" })
   .middleware([requireMysqlAuth])
   .validator((input) => z.object({ descriptor: descriptorInput }).parse(input))

@@ -85,8 +85,9 @@ The Clock page uses the browser camera and locally shipped face-api models.
 Each staff member can enroll from the page; descriptors stay in the restricted
 `staff_face_descriptors` table and are matched on the server. An admin can use
 their own PIN to authorize a logged attendance override. Enrollment rejects a
-face that matches an existing staff enrollment. Use HTTPS and follow applicable
-staff biometric-consent and retention requirements.
+face that matches an existing staff enrollment. Staff can remove their own
+enrollment from the Clock page. Use HTTPS and follow applicable staff
+biometric-consent and retention requirements.
 
 Admins can create and restore encrypted logical application backups from the
 Audit page. The download includes face templates, so protect both the file and
