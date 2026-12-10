@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { Camera, CameraOff, ScanFace, ShieldCheck, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { mysql } from "@/integrations/mysql/client";
+import { advanceBlinkState } from "@/lib/face-blink";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -121,6 +122,7 @@ function ClockPage() {
   const matchingRef = useRef(false);
   const eyeClosedRef = useRef(false);
   const openEyeRatioRef = useRef<number | null>(null);
+  const faceMissingSinceRef = useRef<number | null>(null);
   const pageSize = 50;
   const bounds = manilaTodayBounds();
 
@@ -184,6 +186,7 @@ function ClockPage() {
       setBlinked(false);
       eyeClosedRef.current = false;
       openEyeRatioRef.current = null;
+      faceMissingSinceRef.current = null;
       return;
     }
 
@@ -237,34 +240,37 @@ function ClockPage() {
         const result = await faceapi
           .detectSingleFace(
             video,
-            new faceapi.TinyFaceDetectorOptions({ inputSize: 416, scoreThreshold: 0.45 }),
+            new faceapi.TinyFaceDetectorOptions({ inputSize: 320, scoreThreshold: 0.4 }),
           )
           .withFaceLandmarks(true);
         if (cancelled) return;
         if (!result) {
-          eyeClosedRef.current = false;
+          if (faceMissingSinceRef.current === null) {
+            faceMissingSinceRef.current = Date.now();
+          } else if (Date.now() - faceMissingSinceRef.current > 750) {
+            eyeClosedRef.current = false;
+            openEyeRatioRef.current = null;
+            setBlinked(false);
+          }
           setFaceDetected(false);
           return;
         }
+        faceMissingSinceRef.current = null;
         setFaceDetected(true);
         const eyes: [number, number] = [
           eyeAspectRatio(result.landmarks.getLeftEye()),
           eyeAspectRatio(result.landmarks.getRightEye()),
         ];
-        const averageEyeRatio = (eyes[0] + eyes[1]) / 2;
-        if (eyeClosedRef.current) {
-          const openEyeRatio = openEyeRatioRef.current;
-          if (openEyeRatio !== null && eyes.some((ratio) => ratio > openEyeRatio * 0.78)) {
-            setBlinked(true);
-            eyeClosedRef.current = false;
-          }
-        } else if (averageEyeRatio > 0 && averageEyeRatio < 0.5) {
-          const calibratedOpenEyeRatio = Math.max(openEyeRatioRef.current ?? 0, averageEyeRatio);
-          openEyeRatioRef.current = calibratedOpenEyeRatio;
-          if (eyes.every((ratio) => ratio < calibratedOpenEyeRatio * 0.68)) {
-            eyeClosedRef.current = true;
-          }
-        }
+        const blinkUpdate = advanceBlinkState(
+          {
+            openEyeRatio: openEyeRatioRef.current,
+            eyesClosed: eyeClosedRef.current,
+          },
+          eyes,
+        );
+        openEyeRatioRef.current = blinkUpdate.state.openEyeRatio;
+        eyeClosedRef.current = blinkUpdate.state.eyesClosed;
+        if (blinkUpdate.blinkDetected) setBlinked(true);
       } catch (error) {
         if (!cancelled) {
           setCameraError(error instanceof Error ? error.message : "Face blink detection failed.");
@@ -295,17 +301,15 @@ function ClockPage() {
         const result = await faceapi
           .detectSingleFace(
             video,
-            new faceapi.TinyFaceDetectorOptions({ inputSize: 416, scoreThreshold: 0.45 }),
+            new faceapi.TinyFaceDetectorOptions({ inputSize: 320, scoreThreshold: 0.4 }),
           )
           .withFaceLandmarks(true)
           .withFaceDescriptor();
         if (cancelled) return;
         if (!result) {
           descriptorRef.current = null;
-          eyeClosedRef.current = false;
           setFaceDetected(false);
           setCandidate(null);
-          setBlinked(false);
           return;
         }
         setFaceDetected(true);
@@ -514,6 +518,12 @@ function ClockPage() {
               </Button>
             )}
           </div>
+          {cameraOn && !blinked && (
+            <p className="mt-3 text-xs leading-relaxed text-[#A98D7D]">
+              Keep your face centered with both eyes visible. Look at the camera with your eyes open
+              briefly, then blink once in good lighting.
+            </p>
+          )}
           {faceEnrollmentQuery.isError && (
             <p role="alert" className="mt-3 text-sm text-rose-200">
               Could not check face enrollment:{" "}
