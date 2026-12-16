@@ -117,6 +117,35 @@ function eyeAspectRatio(eye: { x: number; y: number }[]) {
   return width > 0 ? (length(1, 5) + length(2, 4)) / (2 * width) : 0;
 }
 
+function cameraFaceStatus({
+  faceMismatch,
+  candidate,
+  matchReady,
+  blinked,
+  faceDetected,
+  faceBusy,
+  modelsReady,
+}: {
+  faceMismatch: boolean;
+  candidate: FaceCandidate | null;
+  matchReady: boolean;
+  blinked: boolean;
+  faceDetected: boolean;
+  faceBusy: boolean;
+  modelsReady: boolean;
+}) {
+  if (faceMismatch) return "Face not matched to this account";
+  if (candidate) {
+    if (!matchReady) return "Rechecking enrolled face…";
+    return blinked ? "Face verified · blink detected" : "Face found · blink to confirm";
+  }
+  if (faceDetected) {
+    return blinked ? "Face detected · ready to enroll" : "Face detected · blink to enroll";
+  }
+  if (faceBusy) return "Scanning";
+  return modelsReady ? "Center your face in the frame" : "Loading face models…";
+}
+
 function ClockPage() {
   const { staff } = Route.useRouteContext();
   const isMgr = hasAny(staff.roles, ["OWNER", "ADMIN", "MANAGER"]);
@@ -135,6 +164,7 @@ function ClockPage() {
   const [modelsReady, setModelsReady] = useState(false);
   const [cameraError, setCameraError] = useState("");
   const [faceDetected, setFaceDetected] = useState(false);
+  const [faceMismatch, setFaceMismatch] = useState(false);
   const [candidate, setCandidate] = useState<FaceCandidate | null>(null);
   const [matchReady, setMatchReady] = useState(false);
   const [blinked, setBlinked] = useState(false);
@@ -215,6 +245,7 @@ function ClockPage() {
       streamRef.current = null;
       setModelsReady(false);
       setFaceDetected(false);
+      setFaceMismatch(false);
       setCandidate(null);
       descriptorRef.current = null;
       matchedDescriptorRef.current = null;
@@ -351,6 +382,7 @@ function ClockPage() {
             matchedDescriptorRef.current = null;
             setMatchReady(false);
             setCandidate(null);
+            setFaceMismatch(false);
           }
           return;
         }
@@ -363,19 +395,22 @@ function ClockPage() {
           if (match) {
             consecutiveFaceMissesRef.current = 0;
             matchedDescriptorRef.current = descriptor;
+            setFaceMismatch(false);
             setCandidate(match);
             setMatchReady(true);
           } else {
             consecutiveFaceMissesRef.current += 1;
             matchedDescriptorRef.current = null;
             setMatchReady(false);
-            if (consecutiveFaceMissesRef.current >= 3) setCandidate(null);
+            setCandidate(null);
+            setFaceMismatch(true);
           }
         }
       } catch (error) {
         if (!cancelled) {
           matchedDescriptorRef.current = null;
           setMatchReady(false);
+          setFaceMismatch(false);
           setCameraError(error instanceof Error ? error.message : "Face matching failed.");
         }
       } finally {
@@ -411,6 +446,7 @@ function ClockPage() {
       setCandidate(null);
       matchedDescriptorRef.current = null;
       consecutiveFaceMissesRef.current = 0;
+      setFaceMismatch(false);
       setMatchReady(false);
       setBlinked(false);
       setPage(0);
@@ -592,21 +628,15 @@ function ClockPage() {
             )}
             {cameraOn && (
               <div className="absolute left-3 top-3 rounded-full border border-white/15 bg-black/65 px-3 py-1 text-xs text-white">
-                {candidate
-                  ? matchReady
-                    ? blinked
-                      ? "Face verified · blink detected"
-                      : "Face found · blink to confirm"
-                    : "Rechecking enrolled face…"
-                  : faceDetected
-                    ? blinked
-                      ? "Face detected · ready to enroll"
-                      : "Face detected · blink to enroll"
-                    : faceBusy
-                      ? "Scanning"
-                      : modelsReady
-                        ? "Center your face in the frame"
-                        : "Loading face models…"}
+                {cameraFaceStatus({
+                  faceMismatch,
+                  candidate,
+                  matchReady,
+                  blinked,
+                  faceDetected,
+                  faceBusy,
+                  modelsReady,
+                })}
               </div>
             )}
           </div>
@@ -713,10 +743,18 @@ function ClockPage() {
                 </Button>
               </>
             ) : (
-              <div className="grid min-h-24 place-items-center text-center text-sm text-[#A98D7D]">
-                {cameraOn
-                  ? "Look at the camera and blink once to verify your face."
-                  : "Start the camera to clock in or out."}
+              <div
+                className={`grid min-h-24 place-items-center text-center text-sm ${faceMismatch ? "text-rose-300" : "text-[#A98D7D]"}`}
+              >
+                {faceMismatch ? (
+                  <p role="alert">
+                    Face not matched to this account. Use the face enrolled to your staff account.
+                  </p>
+                ) : cameraOn ? (
+                  "Look at the camera and blink once to verify your face."
+                ) : (
+                  "Start the camera to clock in or out."
+                )}
               </div>
             )}
           </div>
