@@ -67,11 +67,11 @@ async function findMatch(descriptor: number[], userId: string) {
     [userId],
   );
   const match = findMatchingFaceDescriptor(descriptor, faceRecords);
-  if (!match) return null;
+  if (!match) return { profile: null, enrolled: faceRecords.length > 0 };
   const profiles = await queryRows<
     { id: string; full_name: string } & import("mysql2/promise").RowDataPacket
   >("SELECT id, full_name FROM users WHERE id = ? AND is_active = TRUE LIMIT 1", [match.user_id]);
-  return profiles[0] ?? null;
+  return { profile: profiles[0] ?? null, enrolled: faceRecords.length > 0 };
 }
 
 export const saveFaceEnrollment = createServerFn({ method: "POST" })
@@ -125,8 +125,9 @@ export const matchStaffFace = createServerFn({ method: "POST" })
   .validator((input) => z.object({ descriptor: descriptorInput }).parse(input))
   .handler(async ({ data, context }) => {
     const { queryRows } = await import("@/integrations/mysql/db.server");
-    const profile = await findMatch(data.descriptor, context.userId);
-    if (!profile) return null;
+    const result = await findMatch(data.descriptor, context.userId);
+    if (!result.profile) return { candidate: null, enrolled: result.enrolled };
+    const profile = result.profile;
     const [roles, shifts] = await Promise.all([
       queryRows<{ role: string } & import("mysql2/promise").RowDataPacket>(
         "SELECT role FROM user_roles WHERE user_id = ? ORDER BY role",
@@ -138,9 +139,12 @@ export const matchStaffFace = createServerFn({ method: "POST" })
       ),
     ]);
     return {
-      fullName: profile.full_name,
-      role: roles.map((item) => item.role).join(", "),
-      clockedIn: Boolean(shifts[0]),
+      candidate: {
+        fullName: profile.full_name,
+        role: roles.map((item) => item.role).join(", "),
+        clockedIn: Boolean(shifts[0]),
+      },
+      enrolled: result.enrolled,
     };
   });
 
@@ -148,7 +152,7 @@ export const recordFaceAttendance = createServerFn({ method: "POST" })
   .middleware([requireMysqlAuth])
   .validator((input) => clockActionInput.parse(input))
   .handler(async ({ data, context }) => {
-    const profile = await findMatch(data.descriptor, context.userId);
+    const { profile } = await findMatch(data.descriptor, context.userId);
     if (!profile || profile.id !== context.userId) {
       throw new Error("No matching staff face was found for your account.");
     }

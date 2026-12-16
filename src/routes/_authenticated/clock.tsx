@@ -392,11 +392,12 @@ function ClockPage() {
         if (!blinked) return;
         const match = await matchFace({ data: { descriptor } });
         if (!cancelled) {
-          if (match) {
+          qc.setQueryData(["face-enrollment", staff.userId], { enrolled: match.enrolled });
+          if (match.candidate) {
             consecutiveFaceMissesRef.current = 0;
             matchedDescriptorRef.current = descriptor;
             setFaceMismatch(false);
-            setCandidate(match);
+            setCandidate(match.candidate);
             setMatchReady(true);
           } else {
             consecutiveFaceMissesRef.current += 1;
@@ -425,7 +426,7 @@ function ClockPage() {
       clearInterval(timer);
       matchingRef.current = false;
     };
-  }, [blinked, cameraOn, matchFace, modelsReady]);
+  }, [blinked, cameraOn, matchFace, modelsReady, qc, staff.userId]);
 
   const actWithFace = async () => {
     const verifiedDescriptor = matchedDescriptorRef.current;
