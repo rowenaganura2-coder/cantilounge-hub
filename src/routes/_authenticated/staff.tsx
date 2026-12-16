@@ -51,7 +51,7 @@ function StaffPage() {
   const archive = useServerFn(archiveStaff);
   const restore = useServerFn(restoreArchivedStaff);
   const forceClockOut = useServerFn(recordAdminPinOverride);
-  const { data } = useQuery({
+  const staffQuery = useQuery({
     queryKey: ["staff"],
     queryFn: async () => {
       const { data, error } = await mysql
@@ -219,7 +219,20 @@ function StaffPage() {
     }
   };
 
-  const visibleStaff = (data ?? []).filter((staff) => Boolean(staff.archived_at) === showArchived);
+  const visibleStaff = (staffQuery.data ?? []).filter(
+    (staff) => Boolean(staff.archived_at) === showArchived,
+  );
+  const staffErrorMessage =
+    staffQuery.error instanceof Error
+      ? staffQuery.error.message
+      : typeof staffQuery.error === "object" &&
+          staffQuery.error !== null &&
+          "message" in staffQuery.error
+        ? String(staffQuery.error.message)
+        : String(staffQuery.error ?? "");
+  const archiveMigrationMissing =
+    /archived_at/i.test(staffErrorMessage) &&
+    /(unknown|column|does not exist|not found)/i.test(staffErrorMessage);
 
   return (
     <div className="min-w-0 p-4 sm:p-6">
@@ -244,7 +257,30 @@ function StaffPage() {
         </p>
       )}
       <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-        {visibleStaff.map((s) => (
+        {staffQuery.isPending ? (
+          <p className="text-sm text-muted-foreground">Loading staff accounts…</p>
+        ) : staffQuery.isError ? (
+          <div role="alert" className="col-span-full rounded-xl border border-destructive/40 p-4">
+            <p className="font-semibold">Could not load staff accounts.</p>
+            <p className="mt-1 text-sm text-muted-foreground">{staffErrorMessage}</p>
+            {archiveMigrationMissing && (
+              <p className="mt-2 text-sm text-muted-foreground">
+                Apply migrations/20261216_archive_staff.sql to the production database, then retry.
+              </p>
+            )}
+            <Button
+              variant="outline"
+              className="mt-3"
+              onClick={() => void staffQuery.refetch()}
+            >
+              Try again
+            </Button>
+          </div>
+        ) : visibleStaff.length === 0 ? (
+          <p className="col-span-full text-sm text-muted-foreground">
+            {showArchived ? "No deleted staff accounts." : "No staff accounts found."}
+          </p>
+        ) : visibleStaff.map((s) => (
           <div
             key={s.id}
             className={`rounded-2xl border bg-card p-4 sm:p-5 ${s.is_active ? "" : "opacity-50"}`}
