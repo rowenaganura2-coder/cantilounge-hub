@@ -749,9 +749,9 @@ function ClockPage() {
               >
                 {faceMismatch ? (
                   <p role="alert">
-                    {faceEnrollmentQuery.data?.enrolled === false
-                      ? "No face is enrolled for this account. Blink once, then select Enroll my face."
-                      : "Face not matched to this account. Use the face enrolled to your staff account."}
+                    {faceEnrollmentQuery.data?.enrolled
+                      ? `A face is already enrolled to ${staff.fullName}, but this face did not match it. Removing a face from another account does not remove this enrollment.`
+                      : `No face is enrolled to ${staff.fullName}. Blink once, then select Enroll my face.`}
                   </p>
                 ) : cameraOn ? (
                   "Look at the camera and blink once to verify your face."
