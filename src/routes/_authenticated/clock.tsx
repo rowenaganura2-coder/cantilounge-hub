@@ -330,8 +330,6 @@ function ClockPage() {
       if (!video || !faceapi || video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA) return;
       matchingRef.current = true;
       setFaceBusy(true);
-      setCandidate(null);
-      matchedDescriptorRef.current = null;
       try {
         const result = await faceapi
           .detectSingleFace(
@@ -343,6 +341,7 @@ function ClockPage() {
         if (cancelled) return;
         if (!result) {
           descriptorRef.current = null;
+          matchedDescriptorRef.current = null;
           setFaceDetected(false);
           setCandidate(null);
           return;
@@ -351,16 +350,24 @@ function ClockPage() {
         const descriptor = Array.from(result.descriptor);
         descriptorRef.current = descriptor;
         if (!blinked) {
+          matchedDescriptorRef.current = null;
           setCandidate(null);
           return;
         }
         const match = await matchFace({ data: { descriptor } });
-        if (!cancelled && match) {
-          matchedDescriptorRef.current = descriptor;
-          setCandidate(match);
+        if (!cancelled) {
+          if (match) {
+            matchedDescriptorRef.current = descriptor;
+            setCandidate(match);
+          } else {
+            matchedDescriptorRef.current = null;
+            setCandidate(null);
+          }
         }
       } catch (error) {
         if (!cancelled) {
+          matchedDescriptorRef.current = null;
+          setCandidate(null);
           setCameraError(error instanceof Error ? error.message : "Face matching failed.");
         }
       } finally {
@@ -659,6 +666,11 @@ function ClockPage() {
                 </div>
                 <p className="mt-2 font-display text-2xl">{candidate.fullName}</p>
                 <p className="text-sm text-[#A98D7D]">{candidate.role || "Staff"}</p>
+                {candidate.clockedIn && (
+                  <p className="mt-2 text-sm text-amber-300">
+                    An open shift was found for this account. Clock out to close it.
+                  </p>
+                )}
                 {candidate.clockedIn && (
                   <Input
                     type="number"

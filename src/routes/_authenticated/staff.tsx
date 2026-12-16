@@ -51,15 +51,35 @@ function StaffPage() {
   const archive = useServerFn(archiveStaff);
   const restore = useServerFn(restoreArchivedStaff);
   const forceClockOut = useServerFn(recordAdminPinOverride);
-  const { data } = useQuery({
+  const {
+    data: staffResult,
+    isError: staffQueryFailed,
+    error: staffQueryError,
+  } = useQuery({
     queryKey: ["staff"],
     queryFn: async () => {
       const { data, error } = await mysql
         .from("staff_profiles")
         .select("id, full_name, hourly_rate, is_active, archived_at, user_roles(role)")
         .order("full_name");
-      if (error) throw error;
-      return data;
+      if (!error) return { staff: data, archiveAvailable: true };
+      if (
+        !/unknown .*column.*archived_at|archived_at.*does not exist|no such column.*archived_at/i.test(
+          error.message,
+        )
+      ) {
+        throw error;
+      }
+
+      const legacy = await mysql
+        .from("staff_profiles")
+        .select("id, full_name, hourly_rate, is_active, user_roles(role)")
+        .order("full_name");
+      if (legacy.error) throw legacy.error;
+      return {
+        staff: legacy.data.map((staff) => ({ ...staff, archived_at: null })),
+        archiveAvailable: false,
+      };
     },
   });
   const openShifts = useQuery({
@@ -211,16 +231,20 @@ function StaffPage() {
     }
   };
 
-  const visibleStaff = (data ?? []).filter((staff) => Boolean(staff.archived_at) === showArchived);
+  const visibleStaff = (staffResult?.staff ?? []).filter(
+    (staff) => Boolean(staff.archived_at) === showArchived,
+  );
 
   return (
     <div className="min-w-0 p-4 sm:p-6">
       <div className="mb-6 flex flex-col items-stretch gap-4 sm:flex-row sm:items-center sm:justify-between">
         <h1 className="text-2xl leading-tight sm:text-3xl">Staff &amp; Roles Management</h1>
         <div className="flex flex-col gap-2 sm:flex-row">
-          <Button variant="outline" onClick={() => setShowArchived((value) => !value)}>
-            {showArchived ? "Show current staff" : "Show deleted staff"}
-          </Button>
+          {staffResult?.archiveAvailable && (
+            <Button variant="outline" onClick={() => setShowArchived((value) => !value)}>
+              {showArchived ? "Show current staff" : "Show deleted staff"}
+            </Button>
+          )}
           {!showArchived && (
             <Button onClick={() => setOpen(true)} className="w-full sm:w-auto">
               <Plus />
@@ -229,6 +253,18 @@ function StaffPage() {
           )}
         </div>
       </div>
+      {staffQueryFailed && (
+        <p role="alert" className="mb-4 text-sm text-destructive">
+          Could not load staff accounts:{" "}
+          {staffQueryError instanceof Error ? staffQueryError.message : "Unknown error"}
+        </p>
+      )}
+      {staffResult && !staffResult.archiveAvailable && (
+        <p role="status" className="mb-4 text-sm text-amber-300">
+          Staff are visible, but delete and restore are unavailable until the database migration is
+          applied.
+        </p>
+      )}
       {openShifts.isError && !showArchived && (
         <p role="alert" className="mb-4 text-sm text-destructive">
           Could not check which staff are currently clocked in.
@@ -309,15 +345,17 @@ function StaffPage() {
                       Force clock out
                     </Button>
                   )}
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    className="text-destructive hover:text-destructive"
-                    onClick={() => setArchiveTarget({ id: s.id, name: s.full_name })}
-                  >
-                    <Trash2 className="mr-2 size-4" />
-                    Delete
-                  </Button>
+                  {staffResult?.archiveAvailable && (
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      className="text-destructive hover:text-destructive"
+                      onClick={() => setArchiveTarget({ id: s.id, name: s.full_name })}
+                    >
+                      <Trash2 className="mr-2 size-4" />
+                      Delete
+                    </Button>
+                  )}
                 </>
               )}
             </div>
@@ -375,9 +413,7 @@ function StaffPage() {
                 inputMode="numeric"
                 autoComplete="current-password"
                 value={adminPin}
-                onChange={(event) =>
-                  setAdminPin(event.target.value.replace(/\D/g, "").slice(0, 6))
-                }
+                onChange={(event) => setAdminPin(event.target.value.replace(/\D/g, "").slice(0, 6))}
               />
             </div>
             <div>
