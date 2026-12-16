@@ -334,8 +334,6 @@ function ClockPage() {
       if (!video || !faceapi || video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA) return;
       matchingRef.current = true;
       setFaceBusy(true);
-      setMatchReady(false);
-      matchedDescriptorRef.current = null;
       try {
         const result = await faceapi
           .detectSingleFace(
@@ -349,7 +347,11 @@ function ClockPage() {
           descriptorRef.current = null;
           setFaceDetected(false);
           consecutiveFaceMissesRef.current += 1;
-          if (consecutiveFaceMissesRef.current >= 3) setCandidate(null);
+          if (consecutiveFaceMissesRef.current >= 3) {
+            matchedDescriptorRef.current = null;
+            setMatchReady(false);
+            setCandidate(null);
+          }
           return;
         }
         setFaceDetected(true);
@@ -365,6 +367,8 @@ function ClockPage() {
             setMatchReady(true);
           } else {
             consecutiveFaceMissesRef.current += 1;
+            matchedDescriptorRef.current = null;
+            setMatchReady(false);
             if (consecutiveFaceMissesRef.current >= 3) setCandidate(null);
           }
         }
@@ -390,14 +394,7 @@ function ClockPage() {
 
   const actWithFace = async () => {
     const verifiedDescriptor = matchedDescriptorRef.current;
-    if (
-      !candidate ||
-      !verifiedDescriptor ||
-      !matchReady ||
-      !blinked ||
-      attendanceBusy ||
-      matchingRef.current
-    ) {
+    if (!candidate || !verifiedDescriptor || !matchReady || !blinked || attendanceBusy) {
       return;
     }
     const action = candidate.clockedIn ? "CLOCK_OUT" : "CLOCK_IN";
@@ -702,7 +699,7 @@ function ClockPage() {
                 )}
                 <Button
                   type="button"
-                  disabled={!matchReady || !blinked || faceBusy || attendanceBusy}
+                  disabled={!matchReady || !blinked || attendanceBusy}
                   onClick={() => void actWithFace()}
                   className="mt-3 w-full bg-[#B85D19] text-white hover:bg-[#A34F15]"
                 >
