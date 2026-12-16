@@ -412,8 +412,11 @@ function AuditLogsPage() {
             </div>
             {!driveBackupStatus?.configured ? (
               <p className="rounded-lg border border-amber-400/20 bg-amber-950/20 p-3 text-xs text-amber-100">
-                Google Drive is not configured. Add the Google Drive OAuth settings to the server
-                environment and restart the app.
+                Google Drive is not configured
+                {driveBackupStatus?.missing?.length
+                  ? `; missing: ${driveBackupStatus.missing.join(", ")}`
+                  : ""}
+                . Add the Google Drive OAuth settings to the server environment and restart the app.
               </p>
             ) : driveBackupsQuery.isError ? (
               <p role="alert" className="text-sm text-rose-200">

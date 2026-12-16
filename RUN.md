@@ -54,7 +54,10 @@ bun run dev
 ```
 
 With npm, use `npm run dev`. Open the local address printed in the terminal,
-usually `http://localhost:5173`.
+usually `http://localhost:5173`. Development uses port 5173 even if `.env`
+sets `PORT=8080` for the production server.
+The development server loads server-side settings from `.env` at startup;
+restart it after changing credentials such as the Google Drive OAuth values.
 
 The first visit lets you create the owner account using your name, a staff
 code, and a 4-6 digit PIN. The SQL import includes the sample cafe menu: four

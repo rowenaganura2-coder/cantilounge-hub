@@ -113,7 +113,27 @@ function RootComponent() {
   const { queryClient } = Route.useRouteContext();
 
   useEffect(() => {
-    if (!import.meta.env.PROD || !("serviceWorker" in navigator)) return;
+    if (!("serviceWorker" in navigator)) return;
+    if (!import.meta.env.PROD) {
+      void (async () => {
+        try {
+          const registrations = await navigator.serviceWorker.getRegistrations();
+          await Promise.all(registrations.map((registration) => registration.unregister()));
+          const cacheNames = await caches.keys();
+          await Promise.all(
+            cacheNames
+              .filter((name) => name.startsWith("cantilounge-offline-"))
+              .map((name) => caches.delete(name)),
+          );
+        } catch (error) {
+          console.error(
+            "Could not clear the production service worker for local development.",
+            error,
+          );
+        }
+      })();
+      return;
+    }
     void navigator.serviceWorker
       .register("/service-worker.js", { scope: "/" })
       .catch((error: unknown) => console.error("Service worker registration failed.", error));

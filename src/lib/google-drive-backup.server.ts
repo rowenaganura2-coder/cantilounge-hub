@@ -1,5 +1,6 @@
 import { google } from "googleapis";
 import { Readable } from "node:stream";
+import { loadLocalServerEnv } from "./server-env.server";
 
 const backupFolderName = "CantiLounge Backups";
 const backupFilePattern = /^cantilounge-backup-\d{4}-\d{2}-\d{2}-\d{9}\.clbackup$/;
@@ -13,6 +14,7 @@ export type GoogleDriveBackup = {
 };
 
 function getDriveClient() {
+  loadLocalServerEnv();
   const clientId = process.env["GOOGLE_DRIVE_CLIENT_ID"];
   const clientSecret = process.env["GOOGLE_DRIVE_CLIENT_SECRET"];
   const refreshToken = process.env["GOOGLE_DRIVE_REFRESH_TOKEN"];

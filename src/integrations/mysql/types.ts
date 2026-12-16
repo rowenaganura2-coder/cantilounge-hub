@@ -734,6 +734,7 @@ export type Database = {
         Returns: {
           full_name: string;
           id: string;
+          roles: string[];
         }[];
       };
       place_order: { Args: { payload: Json }; Returns: Json };

@@ -30,7 +30,7 @@ export const Route = createFileRoute("/")({
   component: LoginPage,
 });
 
-type LoginStaff = { id: string; full_name: string };
+type LoginStaff = { id: string; full_name: string; roles: string[] };
 
 function LoginPage() {
   const navigate = useNavigate();
@@ -166,19 +166,22 @@ function LoginPage() {
                         </span>
                       </div>
                       <div className="font-semibold text-[#FAF0E6]">{s.full_name}</div>
+                      <div className="mt-1 flex flex-wrap gap-1">
+                        {s.roles.map((role) => (
+                          <span
+                            key={role}
+                            className="rounded-full border border-[#D4A373]/20 bg-[#D4A373]/10 px-2 py-0.5 text-[9px] uppercase tracking-[0.12em] text-[#E9B988]"
+                          >
+                            {role.charAt(0) + role.slice(1).toLowerCase()}
+                          </span>
+                        ))}
+                      </div>
                     </button>
                   ))}
-                  {Array.from({ length: Math.max(0, 6 - ((staff.data?.length ?? 0) % 6)) }).map(
-                    (_, i) => (
-                      <div
-                        key={`placeholder-${i}`}
-                        className="flex min-h-[150px] items-center justify-center rounded-2xl border border-dashed border-[#5A3E31] bg-[#201916]/40 text-center text-[10px] uppercase tracking-[0.2em] text-[#8B7367]"
-                      >
-                        Open shift
-                      </div>
-                    ),
-                  )}
                 </div>
+                <p className="mt-4 text-xs text-[#8B7367]">
+                  Showing all {staff.data?.length ?? 0} active staff accounts.
+                </p>
               </section>
             ) : (
               <section className="mx-auto max-w-sm py-10 text-center">

@@ -333,9 +333,15 @@ async function placeOrder(
 
 export async function runMysqlRpc(name: string, args: Record<string, unknown>) {
   if (name === "list_login_staff") {
-    return queryRows(
-      "SELECT id, full_name FROM users WHERE is_active = TRUE ORDER BY full_name",
+    const staff = await queryRows<
+      { id: string; full_name: string; roles: string | null } & RowDataPacket
+    >(
+      "SELECT u.id, u.full_name, GROUP_CONCAT(r.role ORDER BY r.role SEPARATOR ',') AS roles FROM users u LEFT JOIN user_roles r ON r.user_id = u.id WHERE u.is_active = TRUE GROUP BY u.id, u.full_name ORDER BY u.full_name",
     );
+    return staff.map(({ roles, ...user }) => ({
+      ...user,
+      roles: roles ? roles.split(",") : [],
+    }));
   }
   const { requireStaff } = await import("./auth.server");
   const actor = await requireStaff();
