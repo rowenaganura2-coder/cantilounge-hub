@@ -121,6 +121,11 @@ staff to complete the extra collection or full refund at the till first; the
 app records the method, GCash reference when applicable, reason, and staff
 confirmation.
 
+For staff account archiving, apply
+`migrations/20261216_archive_staff.sql` to add the archival fields. Deleting a
+staff account disables sign-in while preserving attendance and order history;
+admins can restore archived accounts from Staff & Roles Management.
+
 Managers and admins can use **Manage menu** to add drinks or food with a price,
 category, and prep station. Removing an item archives it from the POS when it
 already appears on tickets or ingredient recipes, preserving those records;

@@ -23,6 +23,8 @@ type StaffRow = {
   id: string;
   full_name: string;
   is_active: number;
+  archived_at: Date | null;
+  archived_was_active: number | null;
 } & import("mysql2/promise").RowDataPacket;
 type AdminRow = { id: string } & import("mysql2/promise").RowDataPacket;
 type RoleRow = { role: (typeof ROLES)[number] } & import("mysql2/promise").RowDataPacket;
@@ -192,11 +194,12 @@ export const updateStaffRoles = createServerFn({ method: "POST" })
     const { withTransaction } = await import("@/integrations/mysql/db.server");
     await withTransaction(async (connection) => {
       const [staffRows] = await connection.execute<StaffRow[]>(
-        "SELECT id, full_name, is_active FROM users WHERE id = ? FOR UPDATE",
+        "SELECT id, full_name, is_active, archived_at, archived_was_active FROM users WHERE id = ? FOR UPDATE",
         [data.userId],
       );
       const staff = staffRows[0];
       if (!staff) throw new Error("Staff account not found.");
+      if (staff.archived_at) throw new Error("Restore this staff account before changing roles.");
       const [roleRows] = await connection.execute<RoleRow[]>(
         "SELECT role FROM user_roles WHERE user_id = ? FOR UPDATE",
         [data.userId],
@@ -249,11 +252,12 @@ export const setStaffActive = createServerFn({ method: "POST" })
     const { withTransaction } = await import("@/integrations/mysql/db.server");
     await withTransaction(async (connection) => {
       const [staffRows] = await connection.execute<StaffRow[]>(
-        "SELECT id, full_name, is_active FROM users WHERE id = ? FOR UPDATE",
+        "SELECT id, full_name, is_active, archived_at, archived_was_active FROM users WHERE id = ? FOR UPDATE",
         [data.userId],
       );
       const staff = staffRows[0];
       if (!staff) throw new Error("Staff account not found.");
+      if (staff.archived_at) throw new Error("Restore this staff account before changing its status.");
       const [roleRows] = await connection.execute<RoleRow[]>(
         "SELECT role FROM user_roles WHERE user_id = ? FOR UPDATE",
         [data.userId],
@@ -280,6 +284,90 @@ export const setStaffActive = createServerFn({ method: "POST" })
     return { ok: true };
   });
 
+export const archiveStaff = createServerFn({ method: "POST" })
+  .middleware([requireMysqlAuth])
+  .validator((input) => z.object({ userId: z.string().uuid() }).parse(input))
+  .handler(async ({ data, context }) => {
+    requireAdmin(context.roles);
+    if (context.userId === data.userId) {
+      throw new Error("You cannot delete your own staff account.");
+    }
+    const { withTransaction } = await import("@/integrations/mysql/db.server");
+    await withTransaction(async (connection) => {
+      const [staffRows] = await connection.execute<StaffRow[]>(
+        "SELECT id, full_name, is_active, archived_at, archived_was_active FROM users WHERE id = ? FOR UPDATE",
+        [data.userId],
+      );
+      const staff = staffRows[0];
+      if (!staff) throw new Error("Staff account not found.");
+      if (staff.archived_at) throw new Error("Staff account is already deleted.");
+      const [roleRows] = await connection.execute<RoleRow[]>(
+        "SELECT role FROM user_roles WHERE user_id = ? FOR UPDATE",
+        [data.userId],
+      );
+      const isPrivileged = roleRows.some((row) => row.role === "OWNER" || row.role === "ADMIN");
+      if (staff.is_active && isPrivileged) {
+        await requireAnotherActiveAdmin(connection, data.userId);
+      }
+      const [activeShifts] = await connection.execute<
+        ({ id: string } & import("mysql2/promise").RowDataPacket)[]
+      >(
+        "SELECT id FROM attendance_logs WHERE user_id = ? AND clock_out IS NULL LIMIT 1 FOR UPDATE",
+        [data.userId],
+      );
+      if (activeShifts[0]) {
+        throw new Error("Clock this staff member out before deleting their account.");
+      }
+      await connection.execute(
+        "UPDATE users SET archived_was_active = is_active, is_active = FALSE, archived_at = CURRENT_TIMESTAMP(3) WHERE id = ?",
+        [data.userId],
+      );
+      await writeAudit(
+        connection,
+        context.userId,
+        context.roles[0] ?? "SYSTEM",
+        "STAFF_ARCHIVED",
+        data.userId,
+        staff.full_name,
+        { isActive: Boolean(staff.is_active), archived: false },
+        { isActive: false, archived: true },
+      );
+    });
+    return { ok: true };
+  });
+
+export const restoreArchivedStaff = createServerFn({ method: "POST" })
+  .middleware([requireMysqlAuth])
+  .validator((input) => z.object({ userId: z.string().uuid() }).parse(input))
+  .handler(async ({ data, context }) => {
+    requireAdmin(context.roles);
+    const { withTransaction } = await import("@/integrations/mysql/db.server");
+    await withTransaction(async (connection) => {
+      const [staffRows] = await connection.execute<StaffRow[]>(
+        "SELECT id, full_name, is_active, archived_at, archived_was_active FROM users WHERE id = ? FOR UPDATE",
+        [data.userId],
+      );
+      const staff = staffRows[0];
+      if (!staff) throw new Error("Staff account not found.");
+      if (!staff.archived_at) throw new Error("Staff account is not deleted.");
+      await connection.execute(
+        "UPDATE users SET is_active = COALESCE(archived_was_active, FALSE), archived_at = NULL, archived_was_active = NULL WHERE id = ?",
+        [data.userId],
+      );
+      await writeAudit(
+        connection,
+        context.userId,
+        context.roles[0] ?? "SYSTEM",
+        "STAFF_RESTORED",
+        data.userId,
+        staff.full_name,
+        { archived: true },
+        { archived: false, isActive: Boolean(staff.is_active) },
+      );
+    });
+    return { ok: true };
+  });
+
 export const resetStaffPin = createServerFn({ method: "POST" })
   .middleware([requireMysqlAuth])
   .validator((input) =>
@@ -292,11 +380,12 @@ export const resetStaffPin = createServerFn({ method: "POST" })
     const hash = await hashPin(data.pin);
     await withTransaction(async (connection) => {
       const [staffRows] = await connection.execute<StaffRow[]>(
-        "SELECT id, full_name FROM users WHERE id = ? FOR UPDATE",
+        "SELECT id, full_name, is_active, archived_at, archived_was_active FROM users WHERE id = ? FOR UPDATE",
         [data.userId],
       );
       const staff = staffRows[0];
       if (!staff) throw new Error("Staff account not found.");
+      if (staff.archived_at) throw new Error("Restore this staff account before resetting its PIN.");
       await connection.execute("UPDATE users SET password_hash = ? WHERE id = ?", [
         hash,
         data.userId,

@@ -403,6 +403,7 @@ export type Database = {
           hourly_rate: number;
           id: string;
           is_active: boolean;
+          archived_at: string | null;
           staff_code: string;
         };
         Insert: {
@@ -411,6 +412,7 @@ export type Database = {
           hourly_rate?: number;
           id: string;
           is_active?: boolean;
+          archived_at?: string | null;
           staff_code: string;
         };
         Update: {
@@ -419,6 +421,7 @@ export type Database = {
           hourly_rate?: number;
           id?: string;
           is_active?: boolean;
+          archived_at?: string | null;
           staff_code?: string;
         };
         Relationships: [];
