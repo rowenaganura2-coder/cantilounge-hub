@@ -136,6 +136,7 @@ function ClockPage() {
   const [cameraError, setCameraError] = useState("");
   const [faceDetected, setFaceDetected] = useState(false);
   const [candidate, setCandidate] = useState<FaceCandidate | null>(null);
+  const [matchReady, setMatchReady] = useState(false);
   const [blinked, setBlinked] = useState(false);
   const [faceBusy, setFaceBusy] = useState(false);
   const [faceEnrollmentBusy, setFaceEnrollmentBusy] = useState(false);
@@ -151,6 +152,7 @@ function ClockPage() {
   const faceApiRef = useRef<FaceApi | null>(null);
   const descriptorRef = useRef<number[] | null>(null);
   const matchedDescriptorRef = useRef<number[] | null>(null);
+  const consecutiveFaceMissesRef = useRef(0);
   const matchingRef = useRef(false);
   const eyeClosedRef = useRef(false);
   const openEyeRatioRef = useRef<number | null>(null);
@@ -199,8 +201,8 @@ function ClockPage() {
     queryFn: async () => {
       const { data, error } = await mysql
         .from("staff_profiles")
-        .select("id, full_name")
-        .eq("is_active", true)
+        .select("id, full_name, is_active, archived_at")
+        .is("archived_at", null)
         .order("full_name");
       if (error) throw error;
       return data;
@@ -216,6 +218,8 @@ function ClockPage() {
       setCandidate(null);
       descriptorRef.current = null;
       matchedDescriptorRef.current = null;
+      consecutiveFaceMissesRef.current = 0;
+      setMatchReady(false);
       setBlinked(false);
       eyeClosedRef.current = false;
       openEyeRatioRef.current = null;
@@ -330,6 +334,8 @@ function ClockPage() {
       if (!video || !faceapi || video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA) return;
       matchingRef.current = true;
       setFaceBusy(true);
+      setMatchReady(false);
+      matchedDescriptorRef.current = null;
       try {
         const result = await faceapi
           .detectSingleFace(
@@ -341,33 +347,31 @@ function ClockPage() {
         if (cancelled) return;
         if (!result) {
           descriptorRef.current = null;
-          matchedDescriptorRef.current = null;
           setFaceDetected(false);
-          setCandidate(null);
+          consecutiveFaceMissesRef.current += 1;
+          if (consecutiveFaceMissesRef.current >= 3) setCandidate(null);
           return;
         }
         setFaceDetected(true);
         const descriptor = Array.from(result.descriptor);
         descriptorRef.current = descriptor;
-        if (!blinked) {
-          matchedDescriptorRef.current = null;
-          setCandidate(null);
-          return;
-        }
+        if (!blinked) return;
         const match = await matchFace({ data: { descriptor } });
         if (!cancelled) {
           if (match) {
+            consecutiveFaceMissesRef.current = 0;
             matchedDescriptorRef.current = descriptor;
             setCandidate(match);
+            setMatchReady(true);
           } else {
-            matchedDescriptorRef.current = null;
-            setCandidate(null);
+            consecutiveFaceMissesRef.current += 1;
+            if (consecutiveFaceMissesRef.current >= 3) setCandidate(null);
           }
         }
       } catch (error) {
         if (!cancelled) {
           matchedDescriptorRef.current = null;
-          setCandidate(null);
+          setMatchReady(false);
           setCameraError(error instanceof Error ? error.message : "Face matching failed.");
         }
       } finally {
@@ -386,7 +390,14 @@ function ClockPage() {
 
   const actWithFace = async () => {
     const verifiedDescriptor = matchedDescriptorRef.current;
-    if (!candidate || !verifiedDescriptor || !blinked || attendanceBusy || matchingRef.current) {
+    if (
+      !candidate ||
+      !verifiedDescriptor ||
+      !matchReady ||
+      !blinked ||
+      attendanceBusy ||
+      matchingRef.current
+    ) {
       return;
     }
     const action = candidate.clockedIn ? "CLOCK_OUT" : "CLOCK_IN";
@@ -402,6 +413,8 @@ function ClockPage() {
       toast.success(`${result.fullName} clocked ${action === "CLOCK_IN" ? "in" : "out"}.`);
       setCandidate(null);
       matchedDescriptorRef.current = null;
+      consecutiveFaceMissesRef.current = 0;
+      setMatchReady(false);
       setBlinked(false);
       setPage(0);
       void qc.invalidateQueries({ queryKey: ["attendance"] });
@@ -583,9 +596,11 @@ function ClockPage() {
             {cameraOn && (
               <div className="absolute left-3 top-3 rounded-full border border-white/15 bg-black/65 px-3 py-1 text-xs text-white">
                 {candidate
-                  ? blinked
-                    ? "Face verified · blink detected"
-                    : "Face found · blink to confirm"
+                  ? matchReady
+                    ? blinked
+                      ? "Face verified · blink detected"
+                      : "Face found · blink to confirm"
+                    : "Rechecking enrolled face…"
                   : faceDetected
                     ? blinked
                       ? "Face detected · ready to enroll"
@@ -660,10 +675,16 @@ function ClockPage() {
           <div className="mt-4 min-h-32 rounded-2xl border border-[#3A251C] bg-[#120B09] p-4">
             {candidate ? (
               <>
-                <div className="flex items-center gap-2 text-success">
-                  <ShieldCheck className="size-5" />
+                <div
+                  className={`flex items-center gap-2 ${matchReady ? "text-success" : "text-[#E9B988]"}`}
+                >
+                  {matchReady ? (
+                    <ShieldCheck className="size-5" />
+                  ) : (
+                    <ScanFace className="size-5" />
+                  )}
                   <span className="text-xs font-semibold uppercase tracking-wider">
-                    Identity matched
+                    {matchReady ? "Identity matched" : "Rechecking enrolled face"}
                   </span>
                 </div>
                 <p className="mt-2 font-display text-2xl">{candidate.fullName}</p>
@@ -681,7 +702,7 @@ function ClockPage() {
                 )}
                 <Button
                   type="button"
-                  disabled={!blinked || faceBusy || attendanceBusy}
+                  disabled={!matchReady || !blinked || faceBusy || attendanceBusy}
                   onClick={() => void actWithFace()}
                   className="mt-3 w-full bg-[#B85D19] text-white hover:bg-[#A34F15]"
                 >
@@ -722,8 +743,13 @@ function ClockPage() {
                   >
                     <option value="">Select staff member</option>
                     {(staffOptions ?? []).map((option) => (
-                      <option key={option.id} value={option.id}>
+                      <option
+                        key={option.id}
+                        value={option.id}
+                        disabled={overrideAction === "CLOCK_IN" && !option.is_active}
+                      >
                         {option.full_name}
+                        {!option.is_active ? " (inactive)" : ""}
                       </option>
                     ))}
                   </select>
@@ -738,6 +764,18 @@ function ClockPage() {
                     <option value="CLOCK_IN">Clock In</option>
                     <option value="CLOCK_OUT">Clock Out</option>
                   </select>
+                  {overrideAction === "CLOCK_OUT" && (
+                    <Input
+                      type="number"
+                      min={0}
+                      max={240}
+                      value={breakMin}
+                      onChange={(event) => setBreakMin(event.target.value)}
+                      placeholder="Break minutes"
+                      aria-label="Break minutes for clock-out override"
+                      className="border-[#3A251C] bg-[#120B09]"
+                    />
+                  )}
                   <Input
                     type="password"
                     inputMode="numeric"
@@ -802,7 +840,7 @@ function ClockPage() {
             ) : attendancePending ? (
               <p className="p-4 text-sm text-[#C8B6A6]">Loading attendance…</p>
             ) : logs?.length ? (
-              <table className="w-full min-w-[560px] text-sm">
+              <table className={`w-full ${isAdmin ? "min-w-[700px]" : "min-w-[560px]"} text-sm`}>
                 <thead className="bg-[#251A15] text-left text-xs uppercase text-[#A98D7D]">
                   <tr>
                     {isMgr && <th className="p-3">Staff</th>}
@@ -810,6 +848,7 @@ function ClockPage() {
                     <th className="p-3">Clock Out</th>
                     <th className="p-3">Hours</th>
                     <th className="p-3">Verification</th>
+                    {isAdmin && <th className="p-3">Admin action</th>}
                   </tr>
                 </thead>
                 <tbody className="font-mono tabular">
@@ -834,6 +873,28 @@ function ClockPage() {
                               : "Manual"}
                         </span>
                       </td>
+                      {isAdmin && (
+                        <td className="p-3">
+                          {!log.clock_out && (
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="outline"
+                              disabled={overrideBusy}
+                              onClick={() => {
+                                setOverrideTarget(log.user_id);
+                                setOverrideAction("CLOCK_OUT");
+                                setBreakMin("0");
+                                setAdminPin("");
+                                setOverrideOpen(true);
+                              }}
+                              className="whitespace-nowrap border-amber-500/40 text-amber-100 hover:bg-amber-500/10"
+                            >
+                              Force clock out
+                            </Button>
+                          )}
+                        </td>
+                      )}
                     </tr>
                   ))}
                 </tbody>
