@@ -661,7 +661,7 @@ function ClockPage() {
               )}
               {cameraOn ? "Stop camera" : "Start camera"}
             </Button>
-            {cameraOn && (
+            {cameraOn && faceEnrollmentQuery.data?.enrolled === false && (
               <Button
                 type="button"
                 variant="outline"
@@ -748,7 +748,9 @@ function ClockPage() {
               >
                 {faceMismatch ? (
                   <p role="alert">
-                    Face not matched to this account. Use the face enrolled to your staff account.
+                    {faceEnrollmentQuery.data?.enrolled === false
+                      ? "No face is enrolled for this account. Blink once, then select Enroll my face."
+                      : "Face not matched to this account. Use the face enrolled to your staff account."}
                   </p>
                 ) : cameraOn ? (
                   "Look at the camera and blink once to verify your face."
