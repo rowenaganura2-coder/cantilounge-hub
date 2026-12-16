@@ -190,11 +190,13 @@ export const recordAdminPinOverride = createServerFn({ method: "POST" })
     if (!admin || !(await verifyPin(data.adminPin, admin.password_hash))) {
       throw new Error("Admin PIN verification failed.");
     }
+    const targetQuery =
+      data.action === "CLOCK_OUT"
+        ? "SELECT id, full_name FROM users WHERE id = ? LIMIT 1"
+        : "SELECT id, full_name FROM users WHERE id = ? AND is_active = TRUE LIMIT 1";
     const targets = await queryRows<
       { id: string; full_name: string } & import("mysql2/promise").RowDataPacket
-    >("SELECT id, full_name FROM users WHERE id = ? AND is_active = TRUE LIMIT 1", [
-      data.targetUserId,
-    ]);
+    >(targetQuery, [data.targetUserId]);
     const target = targets[0];
     if (!target) throw new Error("Could not find active staff member.");
     const { runMysqlRpc } = await import("@/integrations/mysql/rpc.server");

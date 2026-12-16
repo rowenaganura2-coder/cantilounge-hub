@@ -386,7 +386,9 @@ function ClockPage() {
 
   const actWithFace = async () => {
     const verifiedDescriptor = matchedDescriptorRef.current;
-    if (!candidate || !verifiedDescriptor || !blinked || attendanceBusy) return;
+    if (!candidate || !verifiedDescriptor || !blinked || attendanceBusy || matchingRef.current) {
+      return;
+    }
     const action = candidate.clockedIn ? "CLOCK_OUT" : "CLOCK_IN";
     setAttendanceBusy(true);
     try {
@@ -667,11 +669,6 @@ function ClockPage() {
                 <p className="mt-2 font-display text-2xl">{candidate.fullName}</p>
                 <p className="text-sm text-[#A98D7D]">{candidate.role || "Staff"}</p>
                 {candidate.clockedIn && (
-                  <p className="mt-2 text-sm text-amber-300">
-                    An open shift was found for this account. Clock out to close it.
-                  </p>
-                )}
-                {candidate.clockedIn && (
                   <Input
                     type="number"
                     min={0}
@@ -684,7 +681,7 @@ function ClockPage() {
                 )}
                 <Button
                   type="button"
-                  disabled={!blinked || attendanceBusy}
+                  disabled={!blinked || faceBusy || attendanceBusy}
                   onClick={() => void actWithFace()}
                   className="mt-3 w-full bg-[#B85D19] text-white hover:bg-[#A34F15]"
                 >

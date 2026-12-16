@@ -380,11 +380,15 @@ export async function runMysqlRpc(name: string, args: Record<string, unknown>) {
     const auditRole =
       verification === "PIN_OVERRIDE" ? (actor.roles[0] ?? "ADMIN") : "SYSTEM";
     return withTransaction(async (connection) => {
-      const [users] = await connection.execute<({ id: string } & import("mysql2/promise").RowDataPacket[])>(
-        "SELECT id FROM users WHERE id = ? AND is_active = TRUE FOR UPDATE",
+      const [users] = await connection.execute<
+        ({ id: string; is_active: number } & import("mysql2/promise").RowDataPacket)[]
+      >(
+        "SELECT id, is_active FROM users WHERE id = ? FOR UPDATE",
         [targetUserId],
       );
-      if (!users[0]) throw new Error("Staff member is not active.");
+      if (!users[0] || (action === "CLOCK_IN" && !users[0].is_active)) {
+        throw new Error("Staff member is not active.");
+      }
       const [active] = await connection.execute<({ id: string; clock_in: Date } & import("mysql2/promise").RowDataPacket[])>(
         "SELECT id, clock_in FROM attendance_logs WHERE user_id = ? AND clock_out IS NULL ORDER BY clock_in DESC LIMIT 1 FOR UPDATE",
         [targetUserId],

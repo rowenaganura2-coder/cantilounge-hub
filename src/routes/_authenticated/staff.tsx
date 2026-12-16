@@ -2,18 +2,18 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { useState } from "react";
-import { Loader2, LogOut, Plus, RotateCcw, Trash2 } from "lucide-react";
+import { Clock, Loader2, Plus, RotateCcw, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { mysql } from "@/integrations/mysql/client";
-import { recordAdminPinOverride } from "@/lib/attendance.functions";
 import {
-  archiveStaff,
   createStaff,
+  archiveStaff,
   restoreArchivedStaff,
   resetStaffPin,
   setStaffActive,
   updateStaffRoles,
 } from "@/lib/staff.functions";
+import { recordAdminPinOverride } from "@/lib/attendance.functions";
 import { ROLES, type Role, peso } from "@/lib/staff-auth";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -51,53 +51,36 @@ function StaffPage() {
   const archive = useServerFn(archiveStaff);
   const restore = useServerFn(restoreArchivedStaff);
   const forceClockOut = useServerFn(recordAdminPinOverride);
-  const {
-    data: staffResult,
-    isError: staffQueryFailed,
-    error: staffQueryError,
-  } = useQuery({
+  const { data } = useQuery({
     queryKey: ["staff"],
     queryFn: async () => {
       const { data, error } = await mysql
         .from("staff_profiles")
         .select("id, full_name, hourly_rate, is_active, archived_at, user_roles(role)")
         .order("full_name");
-      if (!error) return { staff: data, archiveAvailable: true };
-      if (
-        !/unknown .*column.*archived_at|archived_at.*does not exist|no such column.*archived_at/i.test(
-          error.message,
-        )
-      ) {
-        throw error;
-      }
-
-      const legacy = await mysql
-        .from("staff_profiles")
-        .select("id, full_name, hourly_rate, is_active, user_roles(role)")
-        .order("full_name");
-      if (legacy.error) throw legacy.error;
-      return {
-        staff: legacy.data.map((staff) => ({ ...staff, archived_at: null })),
-        archiveAvailable: false,
-      };
+      if (error) throw error;
+      return data;
     },
   });
-  const openShifts = useQuery({
-    queryKey: ["staff-open-shifts"],
+  const activeShifts = useQuery({
+    queryKey: ["active-staff-shifts"],
     queryFn: async () => {
       const { data, error } = await mysql
         .from("attendance_logs")
-        .select("user_id")
+        .select("user_id, clock_in")
         .is("clock_out", null);
       if (error) throw error;
-      return new Set(data.map((shift) => shift.user_id));
+      return data;
     },
   });
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [editing, setEditing] = useState<{ id: string; name: string; roles: Role[] } | null>(null);
   const [archiveTarget, setArchiveTarget] = useState<{ id: string; name: string } | null>(null);
-  const [clockOutTarget, setClockOutTarget] = useState<{ id: string; name: string } | null>(null);
+  const [forceClockOutTarget, setForceClockOutTarget] = useState<{
+    id: string;
+    name: string;
+  } | null>(null);
   const [adminPin, setAdminPin] = useState("");
   const [breakMinutes, setBreakMinutes] = useState("0");
   const [showArchived, setShowArchived] = useState(false);
@@ -201,50 +184,51 @@ function StaffPage() {
     }
   };
 
-  const confirmForceClockOut = async () => {
-    if (!clockOutTarget || adminPin.length < 4 || adminPin.length > 6) return;
-    const minutes = Number(breakMinutes);
-    if (!Number.isInteger(minutes) || minutes < 0 || minutes > 240) return;
+  const submitForceClockOut = async () => {
+    if (!forceClockOutTarget) return;
+    if (!/^\d{4,6}$/.test(adminPin)) {
+      toast.error("Enter your 4–6 digit admin PIN.");
+      return;
+    }
+    const breakValue = Number(breakMinutes);
+    if (!Number.isInteger(breakValue) || breakValue < 0 || breakValue > 240) {
+      toast.error("Break minutes must be between 0 and 240.");
+      return;
+    }
     setBusy(true);
     try {
       const result = await forceClockOut({
         data: {
-          targetUserId: clockOutTarget.id,
+          targetUserId: forceClockOutTarget.id,
           adminPin,
           action: "CLOCK_OUT",
-          breakMinutes: minutes,
+          breakMinutes: breakValue,
         },
       });
-      toast.success(`${result.fullName} was force clocked out.`);
-      setClockOutTarget(null);
+      toast.success(`${result.fullName} was clocked out by an admin.`);
       setAdminPin("");
-      setBreakMinutes("0");
+      setForceClockOutTarget(null);
       await Promise.all([
-        qc.invalidateQueries({ queryKey: ["staff-open-shifts"] }),
+        qc.invalidateQueries({ queryKey: ["active-staff-shifts"] }),
         qc.invalidateQueries({ queryKey: ["attendance"] }),
-        qc.invalidateQueries({ queryKey: ["clock-override-staff"] }),
       ]);
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Could not force clock out staff.");
+      toast.error(error instanceof Error ? error.message : "Could not force clock out.");
     } finally {
       setBusy(false);
     }
   };
 
-  const visibleStaff = (staffResult?.staff ?? []).filter(
-    (staff) => Boolean(staff.archived_at) === showArchived,
-  );
+  const visibleStaff = (data ?? []).filter((staff) => Boolean(staff.archived_at) === showArchived);
 
   return (
     <div className="min-w-0 p-4 sm:p-6">
       <div className="mb-6 flex flex-col items-stretch gap-4 sm:flex-row sm:items-center sm:justify-between">
         <h1 className="text-2xl leading-tight sm:text-3xl">Staff &amp; Roles Management</h1>
         <div className="flex flex-col gap-2 sm:flex-row">
-          {staffResult?.archiveAvailable && (
-            <Button variant="outline" onClick={() => setShowArchived((value) => !value)}>
-              {showArchived ? "Show current staff" : "Show deleted staff"}
-            </Button>
-          )}
+          <Button variant="outline" onClick={() => setShowArchived((value) => !value)}>
+            {showArchived ? "Show current staff" : "Show deleted staff"}
+          </Button>
           {!showArchived && (
             <Button onClick={() => setOpen(true)} className="w-full sm:w-auto">
               <Plus />
@@ -253,21 +237,10 @@ function StaffPage() {
           )}
         </div>
       </div>
-      {staffQueryFailed && (
+      {activeShifts.isError && (
         <p role="alert" className="mb-4 text-sm text-destructive">
-          Could not load staff accounts:{" "}
-          {staffQueryError instanceof Error ? staffQueryError.message : "Unknown error"}
-        </p>
-      )}
-      {staffResult && !staffResult.archiveAvailable && (
-        <p role="status" className="mb-4 text-sm text-amber-300">
-          Staff are visible, but delete and restore are unavailable until the database migration is
-          applied.
-        </p>
-      )}
-      {openShifts.isError && !showArchived && (
-        <p role="alert" className="mb-4 text-sm text-destructive">
-          Could not check which staff are currently clocked in.
+          Could not load active shifts:{" "}
+          {activeShifts.error instanceof Error ? activeShifts.error.message : "Unknown error"}
         </p>
       )}
       <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
@@ -305,6 +278,27 @@ function StaffPage() {
                 </span>
               ))}
             </div>
+            {!showArchived && activeShifts.data?.some((shift) => shift.user_id === s.id) && (
+              <div className="mt-3 flex items-center justify-between gap-2 rounded-lg border border-amber-500/30 bg-amber-500/5 px-3 py-2">
+                <span className="flex items-center gap-2 text-xs text-amber-200">
+                  <Clock className="size-4" />
+                  Currently clocked in
+                </span>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={busy}
+                  onClick={() => {
+                    setAdminPin("");
+                    setBreakMinutes("0");
+                    setForceClockOutTarget({ id: s.id, name: s.full_name });
+                  }}
+                  className="border-amber-500/40 text-amber-100 hover:bg-amber-500/10"
+                >
+                  Force clock out
+                </Button>
+              </div>
+            )}
             <div className="mt-3 flex flex-wrap gap-2">
               {showArchived ? (
                 <Button
@@ -334,28 +328,15 @@ function StaffPage() {
                   <Button size="sm" variant="ghost" onClick={() => doReset(s.id, s.full_name)}>
                     Reset PIN
                   </Button>
-                  {openShifts.data?.has(s.id) && (
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      className="text-amber-300 hover:text-amber-200"
-                      onClick={() => setClockOutTarget({ id: s.id, name: s.full_name })}
-                    >
-                      <LogOut className="mr-2 size-4" />
-                      Force clock out
-                    </Button>
-                  )}
-                  {staffResult?.archiveAvailable && (
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      className="text-destructive hover:text-destructive"
-                      onClick={() => setArchiveTarget({ id: s.id, name: s.full_name })}
-                    >
-                      <Trash2 className="mr-2 size-4" />
-                      Delete
-                    </Button>
-                  )}
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    className="text-destructive hover:text-destructive"
+                    onClick={() => setArchiveTarget({ id: s.id, name: s.full_name })}
+                  >
+                    <Trash2 className="mr-2 size-4" />
+                    Delete
+                  </Button>
                 </>
               )}
             </div>
@@ -388,20 +369,19 @@ function StaffPage() {
       </Dialog>
 
       <Dialog
-        open={Boolean(clockOutTarget)}
+        open={Boolean(forceClockOutTarget)}
         onOpenChange={(isOpen) => {
           if (!isOpen && !busy) {
-            setClockOutTarget(null);
+            setForceClockOutTarget(null);
             setAdminPin("");
           }
         }}
       >
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Force clock out {clockOutTarget?.name}?</DialogTitle>
+            <DialogTitle>Force clock out {forceClockOutTarget?.name}?</DialogTitle>
             <DialogDescription>
-              This records a clock-out now using your admin PIN. The action will be saved in the
-              attendance audit history.
+              This records an audited admin clock-out. Enter your admin PIN to confirm.
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-3">
@@ -412,8 +392,11 @@ function StaffPage() {
                 type="password"
                 inputMode="numeric"
                 autoComplete="current-password"
+                maxLength={6}
                 value={adminPin}
-                onChange={(event) => setAdminPin(event.target.value.replace(/\D/g, "").slice(0, 6))}
+                onChange={(event) =>
+                  setAdminPin(event.target.value.replace(/\D/g, "").slice(0, 6))
+                }
               />
             </div>
             <div>
@@ -434,7 +417,7 @@ function StaffPage() {
               variant="outline"
               disabled={busy}
               onClick={() => {
-                setClockOutTarget(null);
+                setForceClockOutTarget(null);
                 setAdminPin("");
               }}
             >
@@ -442,17 +425,11 @@ function StaffPage() {
             </Button>
             <Button
               variant="destructive"
-              disabled={
-                busy ||
-                adminPin.length < 4 ||
-                !Number.isInteger(Number(breakMinutes)) ||
-                Number(breakMinutes) < 0 ||
-                Number(breakMinutes) > 240
-              }
-              onClick={() => void confirmForceClockOut()}
+              disabled={busy || !/^\d{4,6}$/.test(adminPin)}
+              onClick={() => void submitForceClockOut()}
             >
               {busy && <Loader2 className="animate-spin" />}
-              Force clock out
+              Confirm clock out
             </Button>
           </DialogFooter>
         </DialogContent>
