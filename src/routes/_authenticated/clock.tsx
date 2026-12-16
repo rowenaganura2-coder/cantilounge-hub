@@ -150,6 +150,7 @@ function ClockPage() {
   const streamRef = useRef<MediaStream | null>(null);
   const faceApiRef = useRef<FaceApi | null>(null);
   const descriptorRef = useRef<number[] | null>(null);
+  const matchedDescriptorRef = useRef<number[] | null>(null);
   const matchingRef = useRef(false);
   const eyeClosedRef = useRef(false);
   const openEyeRatioRef = useRef<number | null>(null);
@@ -214,6 +215,7 @@ function ClockPage() {
       setFaceDetected(false);
       setCandidate(null);
       descriptorRef.current = null;
+      matchedDescriptorRef.current = null;
       setBlinked(false);
       eyeClosedRef.current = false;
       openEyeRatioRef.current = null;
@@ -328,6 +330,8 @@ function ClockPage() {
       if (!video || !faceapi || video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA) return;
       matchingRef.current = true;
       setFaceBusy(true);
+      setCandidate(null);
+      matchedDescriptorRef.current = null;
       try {
         const result = await faceapi
           .detectSingleFace(
@@ -344,13 +348,17 @@ function ClockPage() {
           return;
         }
         setFaceDetected(true);
-        descriptorRef.current = Array.from(result.descriptor);
+        const descriptor = Array.from(result.descriptor);
+        descriptorRef.current = descriptor;
         if (!blinked) {
           setCandidate(null);
           return;
         }
-        const match = await matchFace({ data: { descriptor: descriptorRef.current } });
-        if (!cancelled) setCandidate(match);
+        const match = await matchFace({ data: { descriptor } });
+        if (!cancelled && match) {
+          matchedDescriptorRef.current = descriptor;
+          setCandidate(match);
+        }
       } catch (error) {
         if (!cancelled) {
           setCameraError(error instanceof Error ? error.message : "Face matching failed.");
@@ -370,19 +378,21 @@ function ClockPage() {
   }, [blinked, cameraOn, matchFace, modelsReady]);
 
   const actWithFace = async () => {
-    if (!candidate || !descriptorRef.current || !blinked || attendanceBusy) return;
+    const verifiedDescriptor = matchedDescriptorRef.current;
+    if (!candidate || !verifiedDescriptor || !blinked || attendanceBusy) return;
     const action = candidate.clockedIn ? "CLOCK_OUT" : "CLOCK_IN";
     setAttendanceBusy(true);
     try {
       const result = await recordFace({
         data: {
-          descriptor: descriptorRef.current,
+          descriptor: verifiedDescriptor,
           action,
           breakMinutes: action === "CLOCK_OUT" ? Number(breakMin) || 0 : 0,
         },
       });
       toast.success(`${result.fullName} clocked ${action === "CLOCK_IN" ? "in" : "out"}.`);
       setCandidate(null);
+      matchedDescriptorRef.current = null;
       setBlinked(false);
       setPage(0);
       void qc.invalidateQueries({ queryKey: ["attendance"] });

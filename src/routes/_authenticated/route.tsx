@@ -36,6 +36,14 @@ import {
 import { CafeLogo } from "@/components/cafe-logo";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 
 export const Route = createFileRoute("/_authenticated")({
   ssr: false,
@@ -95,7 +103,13 @@ function Shell() {
   const { online, pending, syncing, flush } = useSync();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [activeOrder, setActiveOrder] = useState(readActiveOrderSummary);
+  const [clockPromptOpen, setClockPromptOpen] = useState(false);
 
+  useEffect(() => {
+    if (sessionStorage.getItem("cl-clock-in-prompt") !== "true") return;
+    sessionStorage.removeItem("cl-clock-in-prompt");
+    setClockPromptOpen(true);
+  }, []);
   useEffect(() => startSyncListeners(), []);
   useEffect(() => {
     const refreshActiveOrder = () => setActiveOrder(readActiveOrderSummary());
@@ -237,6 +251,34 @@ function Shell() {
       >
         <Outlet />
       </main>
+      <Dialog open={clockPromptOpen} onOpenChange={setClockPromptOpen}>
+        <DialogContent className="border-[#4A3831] bg-[#1C120E] text-[#FAF0E6]">
+          <DialogHeader>
+            <DialogTitle className="font-display text-2xl">Ready to start your shift?</DialogTitle>
+            <DialogDescription className="text-[#C8B6A6]">
+              Verify your face at the time clock to record your attendance.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button
+              variant="ghost"
+              onClick={() => setClockPromptOpen(false)}
+              className="text-[#C8B6A6] hover:text-[#FAF0E6]"
+            >
+              Not now
+            </Button>
+            <Button
+              onClick={() => {
+                setClockPromptOpen(false);
+                navigate({ to: "/clock" });
+              }}
+              className="bg-[#B85D19] text-white hover:bg-[#A34F15]"
+            >
+              Open time clock
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
       {activeOrder && pathname !== "/pos" && (
         <button
           type="button"

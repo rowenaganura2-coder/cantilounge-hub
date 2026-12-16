@@ -77,6 +77,7 @@ function LoginPage() {
       toast.error("Account inactive");
       return;
     }
+    sessionStorage.setItem("cl-clock-in-prompt", "true");
     toast.success(`Welcome, ${s.fullName.split(" ")[0]}`);
     navigate({ to: homeFor(s.roles) });
   };

@@ -44,12 +44,10 @@ export function isFaceAlreadyEnrolled(
   });
 }
 
-async function findMatch(descriptor: number[], userId: string) {
-  const { queryRows } = await import("@/integrations/mysql/db.server");
-  const faceRecords = await queryRows<FaceRecord>(
-    "SELECT user_id, descriptor FROM staff_face_descriptors WHERE user_id = ?",
-    [userId],
-  );
+export function findMatchingFaceDescriptor(
+  descriptor: number[],
+  faceRecords: Pick<FaceRecord, "user_id" | "descriptor">[],
+): Pick<FaceRecord, "user_id" | "descriptor"> | null {
   const matches = faceRecords
     .flatMap((profile) => {
       const saved = storedDescriptor(profile.descriptor);
@@ -59,11 +57,20 @@ async function findMatch(descriptor: number[], userId: string) {
   const best = matches[0];
   if (!best || best.distance > faceMatchThreshold) return null;
   if (matches[1] && matches[1].distance - best.distance < 0.04) return null;
+  return best.profile;
+}
+
+async function findMatch(descriptor: number[], userId: string) {
+  const { queryRows } = await import("@/integrations/mysql/db.server");
+  const faceRecords = await queryRows<FaceRecord>(
+    "SELECT user_id, descriptor FROM staff_face_descriptors WHERE user_id = ?",
+    [userId],
+  );
+  const match = findMatchingFaceDescriptor(descriptor, faceRecords);
+  if (!match) return null;
   const profiles = await queryRows<
     { id: string; full_name: string } & import("mysql2/promise").RowDataPacket
-  >("SELECT id, full_name FROM users WHERE id = ? AND is_active = TRUE LIMIT 1", [
-    best.profile.user_id,
-  ]);
+  >("SELECT id, full_name FROM users WHERE id = ? AND is_active = TRUE LIMIT 1", [match.user_id]);
   return profiles[0] ?? null;
 }
 
@@ -72,6 +79,13 @@ export const saveFaceEnrollment = createServerFn({ method: "POST" })
   .validator((input) => z.object({ descriptor: descriptorInput }).parse(input))
   .handler(async ({ data, context }) => {
     const { execute, queryRows } = await import("@/integrations/mysql/db.server");
+    const currentEnrollment = await queryRows<FaceRecord>(
+      "SELECT user_id, descriptor FROM staff_face_descriptors WHERE user_id = ? LIMIT 1",
+      [context.userId],
+    );
+    if (currentEnrollment.length > 0) {
+      throw new Error("A face is already enrolled. Remove it before enrolling a different face.");
+    }
     const faceRecords = await queryRows<FaceRecord>(
       "SELECT user_id, descriptor FROM staff_face_descriptors",
     );
@@ -89,7 +103,7 @@ export const getFaceEnrollmentStatus = createServerFn({ method: "GET" })
   .middleware([requireMysqlAuth])
   .handler(async ({ context }) => {
     const { queryRows } = await import("@/integrations/mysql/db.server");
-    const records = await queryRows<Pick<FaceRecord, "user_id">>(
+    const records = await queryRows<{ user_id: string } & import("mysql2/promise").RowDataPacket>(
       "SELECT user_id FROM staff_face_descriptors WHERE user_id = ? LIMIT 1",
       [context.userId],
     );
@@ -135,7 +149,9 @@ export const recordFaceAttendance = createServerFn({ method: "POST" })
   .validator((input) => clockActionInput.parse(input))
   .handler(async ({ data, context }) => {
     const profile = await findMatch(data.descriptor, context.userId);
-    if (!profile) throw new Error("No matching staff face was found.");
+    if (!profile || profile.id !== context.userId) {
+      throw new Error("No matching staff face was found for your account.");
+    }
     const { runMysqlRpc } = await import("@/integrations/mysql/rpc.server");
     await runMysqlRpc("record_verified_attendance", {
       _user_id: profile.id,
