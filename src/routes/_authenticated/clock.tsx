@@ -71,15 +71,19 @@ const fmt = (d: string) =>
     minute: "2-digit",
   });
 
-function manilaTodayBounds() {
+function manilaDateString(date = new Date()) {
   const parts = new Intl.DateTimeFormat("en-CA", {
     timeZone: "Asia/Manila",
     year: "numeric",
     month: "2-digit",
     day: "2-digit",
-  }).formatToParts(new Date());
+  }).formatToParts(date);
   const values = Object.fromEntries(parts.map((part) => [part.type, part.value]));
-  const start = new Date(`${values["year"]}-${values["month"]}-${values["day"]}T00:00:00+08:00`);
+  return `${values["year"]}-${values["month"]}-${values["day"]}`;
+}
+
+function manilaDateBounds(date: string) {
+  const start = new Date(`${date}T00:00:00+08:00`);
   return {
     start: start.toISOString(),
     end: new Date(start.getTime() + 24 * 60 * 60 * 1000).toISOString(),
@@ -160,6 +164,7 @@ function ClockPage() {
   const [now, setNow] = useState(() => new Date());
   const [breakMin, setBreakMin] = useState("0");
   const [page, setPage] = useState(0);
+  const [attendanceDate, setAttendanceDate] = useState(() => manilaDateString());
   const [cameraOn, setCameraOn] = useState(false);
   const [modelsReady, setModelsReady] = useState(false);
   const [cameraError, setCameraError] = useState("");
@@ -188,7 +193,8 @@ function ClockPage() {
   const openEyeRatioRef = useRef<number | null>(null);
   const faceMissingSinceRef = useRef<number | null>(null);
   const pageSize = 50;
-  const bounds = manilaTodayBounds();
+  const bounds = manilaDateBounds(attendanceDate);
+  const today = manilaDateString(now);
 
   const faceEnrollmentQuery = useQuery({
     queryKey: ["face-enrollment", staff.userId],
@@ -543,7 +549,7 @@ function ClockPage() {
       }
 
       if (rows.length === 0) {
-        toast.info("There are no attendance records to export today.");
+        toast.info(`There are no attendance records to export for ${attendanceDate}.`);
         return;
       }
 
@@ -575,15 +581,8 @@ function ClockPage() {
       const blob = new Blob(["\uFEFF", csv], { type: "text/csv;charset=utf-8" });
       const url = URL.createObjectURL(blob);
       const anchor = document.createElement("a");
-      const parts = new Intl.DateTimeFormat("en-CA", {
-        timeZone: "Asia/Manila",
-        year: "numeric",
-        month: "2-digit",
-        day: "2-digit",
-      }).formatToParts(new Date());
-      const dateParts = Object.fromEntries(parts.map((part) => [part.type, part.value]));
       anchor.href = url;
-      anchor.download = `cantilounge-attendance-${dateParts["year"]}-${dateParts["month"]}-${dateParts["day"]}.csv`;
+      anchor.download = `cantilounge-attendance-${attendanceDate}.csv`;
       anchor.click();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
       toast.success(`Exported ${rows.length} attendance record${rows.length === 1 ? "" : "s"}.`);
@@ -858,17 +857,47 @@ function ClockPage() {
             })}
           </p>
           <div className="mb-3 mt-8 flex flex-wrap items-center justify-between gap-3">
-            <h2 className="text-xl">{isMgr ? "Today's team shift log" : "Today's shift log"}</h2>
-            <Button
-              type="button"
-              variant="outline"
-              disabled={attendanceExportBusy || attendancePending || totalLogs === 0}
-              onClick={() => void exportAttendance()}
-              className="border-[#4A3831] text-[#E9B988]"
-            >
-              <Download className="mr-2 size-4" />
-              {attendanceExportBusy ? "Exporting…" : "Export today's CSV"}
-            </Button>
+            <h2 className="text-xl">{isMgr ? "Team shift log" : "Your shift log"}</h2>
+            <div className="flex flex-wrap items-end gap-2">
+              <label className="grid gap-1 text-xs text-[#C8B6A6]">
+                Attendance date
+                <Input
+                  type="date"
+                  value={attendanceDate}
+                  max={today}
+                  onChange={(event) => {
+                    if (event.target.value) {
+                      setAttendanceDate(event.target.value);
+                      setPage(0);
+                    }
+                  }}
+                  className="border-[#3A251C] bg-[#120B09] text-sm text-[#FAF0E6]"
+                />
+              </label>
+              {attendanceDate !== today && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => {
+                    setAttendanceDate(today);
+                    setPage(0);
+                  }}
+                  className="border-[#4A3831] text-[#E9B988]"
+                >
+                  Today
+                </Button>
+              )}
+              <Button
+                type="button"
+                variant="outline"
+                disabled={attendanceExportBusy || attendancePending || totalLogs === 0}
+                onClick={() => void exportAttendance()}
+                className="border-[#4A3831] text-[#E9B988]"
+              >
+                <Download className="mr-2 size-4" />
+                {attendanceExportBusy ? "Exporting…" : "Export selected date CSV"}
+              </Button>
+            </div>
           </div>
           <div className="overflow-x-auto rounded-xl border border-[#3A251C]">
             {attendanceError ? (
